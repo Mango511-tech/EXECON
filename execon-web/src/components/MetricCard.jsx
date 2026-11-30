@@ -54,7 +54,7 @@ export default function MetricCard({ icon, label, value, color, background, onCl
             fontWeight: 700,
             textTransform: 'uppercase',
             letterSpacing: '0.04em',
-            fontFamily: 'inherit',
+            fontFamily: "'Plus Jakarta Sans', sans-serif",
           }}
         >
           {label}
@@ -66,7 +66,7 @@ export default function MetricCard({ icon, label, value, color, background, onCl
             fontSize: '1.65rem',
             fontWeight: 800,
             lineHeight: 1,
-            fontFamily: 'inherit',
+            fontFamily: "'Plus Jakarta Sans', sans-serif",
           }}
         >
           {value}

@@ -5,36 +5,18 @@ import {
   useLocation,
 } from 'react-router-dom';
 
-import { lazy, Suspense } from 'react';
-import { Box, CircularProgress } from '@mui/material';
+import DashboardPage from './pages/DashboardPage';
+import LoginPage from './pages/LoginPage';
+import OnsiteDistributionPage from './pages/OnsiteDistributionPage';
+import PlanningPage from './pages/PlanningPage';
+import SettingsPage from './pages/SettingsPage';
+import ShiftManagementPage from './pages/ShiftManagementPage';
+import UserManagementPage from './pages/UserManagementPage';
+import WorkHoursPage from './pages/WorkHoursPage';
 
-// Cada página se descarga solo cuando se visita (el primer render pesa mucho menos).
-const LoginPage = lazy(() => import('./pages/LoginPage'));
-const DashboardPage = lazy(() => import('./pages/DashboardPage'));
-const OnsiteDistributionPage = lazy(() => import('./pages/OnsiteDistributionPage'));
-const PlanningPage = lazy(() => import('./pages/PlanningPage'));
-const SettingsPage = lazy(() => import('./pages/SettingsPage'));
-const ShiftManagementPage = lazy(() => import('./pages/ShiftManagementPage'));
-const UserManagementPage = lazy(() => import('./pages/UserManagementPage'));
-const WorkHoursPage = lazy(() => import('./pages/WorkHoursPage'));
-const DistributorOverviewPage = lazy(() => import('./pages/distribuidor/DistributorOverviewPage'));
-const IsmMesaDashboardPage = lazy(() => import('./pages/ism/IsmMesaDashboardPage'));
+import DistributorOverviewPage from './pages/distribuidor/DistributorOverviewPage';
 
-// Tablero del supervisor: contenedor + una pestaña por ruta.
-const TableroPage = lazy(() => import('./pages/tablero/TableroPage'));
-const EnVivoTab = lazy(() => import('./pages/tablero/EnVivoTab'));
-const IngenierosTab = lazy(() => import('./pages/tablero/IngenierosTab'));
-const IncidentesTab = lazy(() => import('./pages/tablero/IncidentesTab'));
-const TendenciasTab = lazy(() => import('./pages/tablero/TendenciasTab'));
-const CoberturaTab = lazy(() => import('./pages/tablero/CoberturaTab'));
-
-function CargandoPagina() {
-  return (
-    <Box sx={{ flex: 1, display: 'grid', placeItems: 'center', minHeight: '60vh' }}>
-      <CircularProgress size={28} />
-    </Box>
-  );
-}
+import IsmMesaDashboardPage from './pages/ism/IsmMesaDashboardPage';
 
 // Configuración de roles autorizados
 const ROLES_SUPERVISOR = ['supervisor', 'admin'];
@@ -188,7 +170,6 @@ function SinAccesoPage() {
 
 function App() {
   return (
-    <Suspense fallback={<CargandoPagina />}>
     <Routes>
       <Route
         path="/login"
@@ -204,24 +185,6 @@ function App() {
           ========================================================= */}
       <Route
         path="/dashboard"
-        element={
-          <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>
-            <TableroPage />
-          </RutaProtegida>
-        }
-      >
-        <Route index element={<Navigate to="en-vivo" replace />} />
-        <Route path="en-vivo" element={<EnVivoTab />} />
-        <Route path="ingenieros" element={<IngenierosTab />} />
-        <Route path="incidentes" element={<IncidentesTab />} />
-        <Route path="tendencias" element={<TendenciasTab />} />
-        <Route path="cobertura" element={<CoberturaTab />} />
-        <Route path="*" element={<Navigate to="en-vivo" replace />} />
-      </Route>
-
-      {/* Vista anterior, temporal mientras se valida el nuevo tablero */}
-      <Route
-        path="/dashboard-anterior"
         element={
           <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>
             <DashboardPage />
@@ -375,7 +338,6 @@ function App() {
       <Route path="/" element={<RedireccionInicial />} />
       <Route path="*" element={<RedireccionInicial />} />
     </Routes>
-    </Suspense>
   );
 }
 

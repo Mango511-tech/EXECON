@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap');
 
 *,
 *::before,
@@ -30,7 +31,7 @@ body {
 
 /* Títulos con personalidad institucional */
 h1, h2, h3, h4, h5, h6 {
-  font-family: inherit;
+  font-family: 'Plus Jakarta Sans', sans-serif;
   letter-spacing: -0.015em;
   color: var(--app-foreground, #173B66);
 }
@@ -38,7 +39,7 @@ h1, h2, h3, h4, h5, h6 {
 /* Números de folios, tiempos y métricas monoespaciadas */
 .font-mono,
 .timer-text {
-  font-family: ui-monospace, 'Cascadia Code', Consolas, monospace !important;
+  font-family: 'JetBrains Mono', monospace !important;
 }
 
 /* Scrollbar estilizada y ligera */

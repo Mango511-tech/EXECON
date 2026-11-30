@@ -23,6 +23,7 @@ import {
   DialogContent,
   DialogTitle,
   CircularProgress,
+  LinearProgress,
   Paper,
   Stack,
   Tab,
@@ -36,12 +37,12 @@ import usePolling from '../../hooks/usePolling';
 import IsmLayout from '../../layouts/IsmLayout';
 import { usePreferences } from '../../context/PreferencesContext';
 import StatusSummaryCards from '../../components/StatusSummaryCards';
-import ShiftTimer from '../../components/ShiftTimer';
 
 const API_URL = (
   import.meta.env.VITE_API_URL || 'http://localhost:3000/api'
 ).replace(/\/+$/, '');
 
+const JORNADA_MINUTOS = 9 * 60;
 
 // Opciones del selector de estatus del ISM (el backend las agrupa en mesa / campo / comida / proyecto / sin reportar)
 const ACTIVIDADES = [
@@ -81,6 +82,13 @@ async function updateActivityStatus(userId, status, failureMessage) {
   }
 }
 
+function formatSeconds(totalSecs) {
+  const h = Math.floor(totalSecs / 3600);
+  const m = Math.floor((totalSecs % 3600) / 60);
+  const s = totalSecs % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 function formatMinutes(minutes) {
   const m = Math.max(0, Math.round(Number(minutes) || 0));
   const h = Math.floor(m / 60);
@@ -115,6 +123,7 @@ export default function IsmMesaDashboardPage() {
   const [shiftStartMs, setShiftStartMs] = useState(null);
   const [actividad, setActividad] = useState('Offline');
   const [dbStatus, setDbStatus] = useState('sin_reportar');
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   // Estados de Incidentes
   const [incidents, setIncidents] = useState([]);
@@ -127,7 +136,15 @@ export default function IsmMesaDashboardPage() {
   const [feedbackText, setFeedbackText] = useState('');
   const [submittingStatus, setSubmittingStatus] = useState(false);
 
-  // El contador de jornada vive en <ShiftTimer> para no redibujar toda la pantalla cada segundo.
+  // Contador de jornada: se calcula siempre desde la hora de entrada guardada en la base de datos,
+  // por eso no se reinicia si se refresca la página o se abre en otro navegador.
+  useEffect(() => {
+    if (!shiftStartMs || shiftState === 'INACTIVO') return undefined;
+    const tick = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - shiftStartMs) / 1000)));
+    tick();
+    const interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [shiftState, shiftStartMs]);
 
   const loadIncidents = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -167,6 +184,7 @@ export default function IsmMesaDashboardPage() {
       if (estatus === 'sin_reportar' || estatus === 'vacaciones') {
         setShiftState('INACTIVO');
         setShiftStartMs(null);
+        setElapsedSeconds(0);
       } else {
         setShiftState(estatus === 'comida' ? 'COMIDA' : 'ACTIVO');
         setShiftStartMs(entradaMs || Date.now());
@@ -294,6 +312,8 @@ export default function IsmMesaDashboardPage() {
     }
   };
 
+  const elapsedMinutes = Math.floor(elapsedSeconds / 60);
+  const progressPercent = Math.min(100, Math.round((elapsedMinutes / JORNADA_MINUTOS) * 100));
   const shiftStatusLabel = shiftState === 'INACTIVO'
     ? tx('Fuera de turno', 'Off shift')
     : actividad;
@@ -350,7 +370,23 @@ export default function IsmMesaDashboardPage() {
                   {tx('Jornada', 'Work shift')} · {shiftStatusLabel}
                 </Typography>
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.35 }}>
-                  <ShiftTimer startMs={shiftStartMs} active={shiftState !== 'INACTIVO'} />
+                  <Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#173B66', fontVariantNumeric: 'tabular-nums' }}>
+                    {formatSeconds(elapsedSeconds)} / 09:00:00
+                  </Typography>
+                  <LinearProgress
+                    variant="determinate"
+                    value={progressPercent}
+                    sx={{
+                      width: { xs: 84, sm: 120 },
+                      height: 5,
+                      borderRadius: 4,
+                      bgcolor: '#E2E8F0',
+                      '& .MuiLinearProgress-bar': { bgcolor: '#0F9D58' },
+                    }}
+                  />
+                  <Typography sx={{ fontSize: '0.72rem', fontWeight: 800, color: 'text.secondary' }}>
+                    {progressPercent}%
+                  </Typography>
                   {shiftStartTime && (
                     <Typography sx={{ display: { xs: 'none', md: 'block' }, fontSize: '0.72rem', color: 'text.secondary' }}>
                       {tx(`Inicio ${shiftStartTime}`, `Started ${shiftStartTime}`)}
