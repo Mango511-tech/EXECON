@@ -44,6 +44,8 @@ router.get('/', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA')
         TO_CHAR(COALESCE(i.creado_en, NOW()), 'HH24:MI') AS inicio,
         COALESCE(i.hora_fin, '') AS fin,
         COALESCE(i.duracion_minutos, 0) AS "duracionMinutos",
+        TO_CHAR(i.inicio_atencion AT TIME ZONE 'America/Monterrey', 'HH24:MI') AS "inicioAtencion",
+        i.finalizado_en AS "finalizadoEn",
         u.nombre_completo AS "ismMesa",
         i.id_ism_asignado AS "idIsmMesa",
         sup.nombre_completo AS "asignadoPor",
@@ -204,7 +206,7 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
   try {
     let parsedIsmId = null;
     const hasAssignment = Object.prototype.hasOwnProperty.call(body, 'idIsmAsignado');
-    const clearAssignment = hasAssignment && (idIsmAsignado === null || idIsmAsignado === '');
+    let clearAssignment = hasAssignment && (idIsmAsignado === null || idIsmAsignado === '');
     if (idIsmAsignado !== undefined && idIsmAsignado !== null) {
       if (!isNaN(Number(idIsmAsignado))) {
         parsedIsmId = Number(idIsmAsignado);
@@ -223,6 +225,11 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     const estatusLimpio = estatus === undefined ? null : normalizarEstatus(estatus);
     if (estatus !== undefined && !estatusLimpio) {
       return res.status(400).json({ success: false, message: 'El estatus del incidente no es válido.' });
+    }
+    // Al finalizar nunca se suelta al ISM: se necesita para medir tiempos por ingeniero.
+    // (Versiones anteriores de la pantalla ISM mandaban idIsmAsignado: null al cerrar.)
+    if (estatusLimpio === 'FINALIZADO') {
+      clearAssignment = false;
     }
     if (
       isIsm &&
@@ -255,8 +262,30 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
             ELSE id_ism_asignado
           END,
           estatus = COALESCE($4, estatus),
-          hora_fin = COALESCE($5, hora_fin),
-          duracion_minutos = COALESCE($6, duracion_minutos),
+          -- Se marca cuándo el ISM empieza a atender (solo la primera vez)
+          inicio_atencion = CASE
+            WHEN $4 = 'EN ATENCION' THEN COALESCE(inicio_atencion, NOW())
+            ELSE inicio_atencion
+          END,
+          -- Al finalizar, la hora y la duración se calculan en el servidor (no dependen del reloj de cada PC).
+          -- Si no hay inicio de atención (incidentes anteriores), se mide desde la creación.
+          finalizado_en = CASE
+            WHEN $4 = 'FINALIZADO' AND COALESCE(estatus, '') <> 'FINALIZADO' THEN NOW()
+            ELSE finalizado_en
+          END,
+          hora_fin = CASE
+            WHEN $4 = 'FINALIZADO' AND COALESCE(estatus, '') <> 'FINALIZADO'
+              THEN TO_CHAR(NOW() AT TIME ZONE 'America/Monterrey', 'HH24:MI')
+            ELSE COALESCE($5, hora_fin)
+          END,
+          duracion_minutos = CASE
+            WHEN $4 = 'FINALIZADO' AND COALESCE(estatus, '') <> 'FINALIZADO'
+              THEN GREATEST(
+                0,
+                ROUND(EXTRACT(EPOCH FROM (NOW() - COALESCE(inicio_atencion, creado_en, NOW()))) / 60)
+              )::INTEGER
+            ELSE COALESCE($6, duracion_minutos)
+          END,
           folio = COALESCE($7, folio),
           resumen = COALESCE($8, resumen),
           descripcion = COALESCE($9, descripcion),

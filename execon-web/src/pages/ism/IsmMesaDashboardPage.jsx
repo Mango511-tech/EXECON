@@ -127,7 +127,6 @@ export default function IsmMesaDashboardPage() {
 
   // Estados de Incidentes
   const [incidents, setIncidents] = useState([]);
-  const [activityLogs, setActivityLogs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tabIndex, setTabIndex] = useState(0);
   const [message, setMessage] = useState(null);
@@ -216,6 +215,12 @@ export default function IsmMesaDashboardPage() {
     );
   }, [incidents, userId, userStored.nombreCompleto]);
 
+  // Historial del ISM: incidentes que concluyó (el servidor conserva el ISM y la duración)
+  const finishedIncidents = useMemo(
+    () => myIncidents.filter((inc) => String(inc.estatus).toUpperCase() === 'FINALIZADO'),
+    [myIncidents],
+  );
+
   const currentOnsite = useMemo(() => {
     return myIncidents.find((inc) => String(inc.estatus).toUpperCase() === 'EN ATENCION');
   }, [myIncidents]);
@@ -267,8 +272,6 @@ export default function IsmMesaDashboardPage() {
   const handleUpdateIncidentStatus = async (newStatus) => {
     if (!selectedIncident) return;
     setSubmittingStatus(true);
-    const endTime = new Date();
-    const endTimeStr = endTime.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
 
     try {
       const token = localStorage.getItem('execon_token');
@@ -277,8 +280,8 @@ export default function IsmMesaDashboardPage() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           estatus: newStatus,
-          fin: newStatus === 'FINALIZADO' ? endTimeStr : undefined,
-          idIsmAsignado: newStatus === 'FINALIZADO' ? null : userId,
+          // El ISM se conserva también al finalizar; la hora de fin y la duración las calcula el servidor
+          idIsmAsignado: userId,
           descripcion: feedbackText ? `${selectedIncident.descripcion || selectedIncident.resumen}\n[Retroalimentación]: ${feedbackText}` : selectedIncident.descripcion,
         }),
       });
@@ -288,18 +291,6 @@ export default function IsmMesaDashboardPage() {
       }
 
       if (newStatus === 'FINALIZADO') {
-        const newLog = {
-          id: selectedIncident.id,
-          folio: selectedIncident.folio,
-          resumen: selectedIncident.incidente || selectedIncident.resumen,
-          cliente: selectedIncident.compania || selectedIncident.clienteNombre || 'Cliente General',
-          inicio: selectedIncident.inicio || '09:00',
-          fin: endTimeStr,
-          duracion: selectedIncident.duracionMinutos ? formatMinutes(selectedIncident.duracionMinutos) : '1h 30m',
-          fecha: new Date().toISOString().split('T')[0],
-        };
-        setActivityLogs((prev) => [newLog, ...prev]);
-
         // El backend ya regresa al ISM a "mesa" al finalizar; aquí solo se refleja en pantalla
         setShiftState((prev) => (prev === 'INACTIVO' ? 'ACTIVO' : prev));
       }
@@ -547,7 +538,7 @@ export default function IsmMesaDashboardPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {myIncidents.filter((i) => i.estatus === 'FINALIZADO').length === 0 && activityLogs.length === 0 ? (
+                  {finishedIncidents.length === 0 ? (
                     <tr>
                       <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#94A3B8' }}>
                       <AccessTimeOutlined sx={{ fontSize: 28, mb: 0.5, color: '#CBD5E1' }} />
@@ -557,15 +548,15 @@ export default function IsmMesaDashboardPage() {
                       </td>
                     </tr>
                   ) : (
-                    (activityLogs.length > 0 ? activityLogs : myIncidents.filter((i) => i.estatus === 'FINALIZADO')).map((log, idx) => (
+                    finishedIncidents.map((log, idx) => (
                       <tr key={log.id ?? idx}>
                         <td>{log.fecha || tx('Hoy', 'Today')}</td>
                         <td style={{ fontWeight: 800, color: '#173B66' }}>{log.folio}</td>
                         <td>{log.compania || log.cliente || tx('Cliente General', 'General customer')}</td>
-                        <td style={{ fontWeight: 700, color: '#168A4A' }}>{log.inicio || '09:00'}</td>
-                        <td style={{ fontWeight: 700, color: '#C2410C' }}>{log.fin || '10:45'}</td>
+                        <td style={{ fontWeight: 700, color: '#168A4A' }}>{log.inicioAtencion || log.inicio || '—'}</td>
+                        <td style={{ fontWeight: 700, color: '#C2410C' }}>{log.fin || '—'}</td>
                         <td>
-                          <Chip size="small" label={log.duracion || (log.duracionMinutos ? formatMinutes(log.duracionMinutos) : '1h 30m')} sx={{ fontWeight: 800, bgcolor: '#F1F5F9', color: '#003359' }} />
+                          <Chip size="small" label={log.duracionMinutos ? formatMinutes(log.duracionMinutos) : '—'} sx={{ fontWeight: 800, bgcolor: '#F1F5F9', color: '#003359' }} />
                         </td>
                         <td>
                           <Chip size="small" label={tx('Concluido', 'Completed')} color="success" sx={{ fontWeight: 800 }} />
