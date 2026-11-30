@@ -70,6 +70,7 @@ function normalizarRol(rol) {
     distribuidor_onsite: 'distribuidor',
     ingeniero: 'ISM/MESA',
     ism_mesa: 'ISM/MESA',
+    ismmesa: 'ISM/MESA',
     'ism/mesa': 'ISM/MESA',
   };
 
@@ -285,6 +286,10 @@ app.put('/api/usuarios/:id', async (request, response) => {
 
     if (!nombreLimpio || !correoLimpio || !rolLimpio) {
       return response.status(400).json({ message: 'Nombre completo, correo y rol son obligatorios.' });
+    }
+
+    if (!ROLES_PERMITIDOS.includes(rolLimpio)) {
+      return response.status(400).json({ message: 'El rol seleccionado no es válido.' });
     }
 
     client = await pool.connect();

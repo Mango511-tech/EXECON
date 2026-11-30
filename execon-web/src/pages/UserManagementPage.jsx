@@ -54,10 +54,12 @@ import { usePreferences } from '../context/PreferencesContext';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/+$/, '');
 
+// Los valores deben coincidir EXACTAMENTE con ROLES_PERMITIDOS del backend.
 const ROLES = [
+  { value: 'admin', label: 'Administrador' },
   { value: 'supervisor', label: 'Supervisor' },
   { value: 'distribuidor', label: 'Distribuidor' },
-  { value: 'ISMMESA', label: 'ISM/MESA' },
+  { value: 'ISM/MESA', label: 'ISM/MESA' },
 ];
 
 const EMPTY_CREATE_FORM = {
@@ -106,15 +108,21 @@ const iconBtnSx = {
 /* ---------- Helpers de normalización ---------- */
 function normalizarRol(rol) {
   const valor = String(rol || '').trim().toLowerCase();
+  // Convierte variantes antiguas al valor canónico que acepta el backend.
   const equivalencias = {
-    admin: 'supervisor',
+    admin: 'admin',
+    administrador: 'admin',
     supervisor: 'supervisor',
+    supervisor_administrador: 'supervisor',
     'supervisor/administrador': 'supervisor',
     distribuidor: 'distribuidor',
+    distribuidor_onsite: 'distribuidor',
     'distribuidor/onsite': 'distribuidor',
-    ingeniero: 'ISMMESA',
-    ismmesa: 'ISMMESA',
-    'ism/mesa': 'ISMMESA',
+    ingeniero: 'ISM/MESA',
+    ism: 'ISM/MESA',
+    ismmesa: 'ISM/MESA',
+    ism_mesa: 'ISM/MESA',
+    'ism/mesa': 'ISM/MESA',
   };
   return equivalencias[valor] || valor;
 }
@@ -207,7 +215,11 @@ function RolBadge({ rol }) {
   let Icon = LaptopOutlined;
   let label = 'ISM/MESA';
 
-  if (norm === 'supervisor') {
+  if (norm === 'admin') {
+    color = '#0A2540';
+    Icon = StarOutlineOutlined;
+    label = 'Administrador';
+  } else if (norm === 'supervisor') {
     color = '#155E9C';
     Icon = StarOutlineOutlined;
     label = 'Supervisor';
@@ -369,7 +381,7 @@ export default function UserManagementPage() {
         (u) => ['admin', 'supervisor'].includes(normalizarRol(u.rol)) && u.estatus === 'ACTIVO'
       ).length,
       distribuidores: users.filter((u) => normalizarRol(u.rol) === 'distribuidor' && u.estatus === 'ACTIVO').length,
-      ismMesa: users.filter((u) => normalizarRol(u.rol) === 'ISMMESA' && u.estatus === 'ACTIVO').length,
+      ismMesa: users.filter((u) => normalizarRol(u.rol) === 'ISM/MESA' && u.estatus === 'ACTIVO').length,
       inactivos: users.filter((u) => u.estatus === 'INACTIVO').length,
     };
   }, [users]);
