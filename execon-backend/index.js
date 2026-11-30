@@ -14,6 +14,7 @@ const authRoutes = require('./routes/auth.routes');
 const turnosRoutes = require('./routes/turnos.routes');
 const incidentesRoutes = require('./routes/incidentes.routes');
 const jornadaRoutes = require('./routes/jornada.routes');
+const tableroRoutes = require('./routes/tablero.routes');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -54,6 +55,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/turnos', turnosRoutes);
 app.use('/api/incidentes', incidentesRoutes);
 app.use('/api/jornada', jornadaRoutes);
+app.use('/api/tablero', tableroRoutes);
 
 /* =========================================================
    FUNCIONES AUXILIARES
