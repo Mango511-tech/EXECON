@@ -21,7 +21,7 @@ router.get('/estatus', verificarToken, async (req, res) => {
         WHERE id_ingeniero = u.id AND estatus != 'Completada'
         ORDER BY fecha_limite ASC LIMIT 1
       ) t ON true
-      WHERE u.rol = 'ingeniero'
+      WHERE LOWER(TRIM(u.rol::text)) IN ('ism/mesa', 'ism_mesa', 'ismmesa', 'ingeniero')
       ORDER BY u.nombre_completo
     `);
     res.json(result.rows);

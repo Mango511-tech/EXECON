@@ -791,7 +791,7 @@ app.get('/api/planeacion/resumen', async (request, response) => {
       `
         WITH ingenieros AS (
           SELECT id, nombre_completo FROM usuarios
-          WHERE LOWER(TRIM(rol::text)) IN ('ism/mesa', 'ism_mesa', 'ingeniero') AND activo = TRUE
+          WHERE LOWER(TRIM(rol::text)) IN ('ism/mesa', 'ism_mesa', 'ismmesa', 'ingeniero') AND activo = TRUE
         ),
         eventos_en_periodo AS (
           SELECT p.id_usuario, p.tipo, GREATEST(p.fecha_inicio, $1::date) AS inicio_efectivo, LEAST(p.fecha_fin, $2::date) AS fin_efectivo
@@ -834,7 +834,7 @@ app.get('/api/planeacion/exportar', async (request, response) => {
         `
           WITH ingenieros AS (
             SELECT id, nombre_completo FROM usuarios
-            WHERE LOWER(rol) = 'ingeniero' AND activo = TRUE
+            WHERE LOWER(TRIM(rol::text)) IN ('ism/mesa', 'ism_mesa', 'ismmesa', 'ingeniero') AND activo = TRUE
           ),
           eventos_en_periodo AS (
             SELECT p.id_usuario, p.tipo, GREATEST(p.fecha_inicio, $1::date) AS inicio_efectivo, LEAST(p.fecha_fin, $2::date) AS fin_efectivo

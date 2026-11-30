@@ -12,7 +12,7 @@ router.get('/', verificarToken, async (req, res) => {
              m.incidentes_cerrados, m.service_requests_cerrados, m.en_vacaciones
       FROM Usuarios u
       LEFT JOIN Metricas_Ingenieros m ON u.id = m.id_ingeniero
-      WHERE u.rol = 'ingeniero'
+      WHERE LOWER(TRIM(u.rol::text)) IN ('ism/mesa', 'ism_mesa', 'ismmesa', 'ingeniero')
       ORDER BY u.nombre_completo
     `);
     res.json(result.rows);
@@ -44,7 +44,7 @@ module.exports = router;
 // Porcentaje de ingenieros que se reportaron cada día (últimos 7 días)
 router.get('/actividad-diaria', verificarToken, async (req, res) => {
   try {
-    const totalResult = await pool.query("SELECT COUNT(*) FROM Usuarios WHERE rol = 'ingeniero'");
+    const totalResult = await pool.query("SELECT COUNT(*) FROM Usuarios WHERE LOWER(TRIM(rol::text)) IN ('ism/mesa', 'ism_mesa', 'ismmesa', 'ingeniero')");
     const totalIngenieros = parseInt(totalResult.rows[0].count);
 
     const result = await pool.query(`
