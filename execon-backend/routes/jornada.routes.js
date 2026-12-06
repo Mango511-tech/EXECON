@@ -46,6 +46,8 @@ router.get('/horas', verificarToken, permitirRoles('supervisor', 'admin'), async
               TO_CHAR(rj.hora_entrada, 'HH24:MI') AS entrada,
               TO_CHAR(rj.hora_salida, 'HH24:MI') AS salida,
               (rj.hora_entrada IS NOT NULL AND rj.hora_salida IS NULL) AS "enCurso",
+              TO_CHAR(rj.hora_inicio_comida, 'HH24:MI') AS "inicioComida",
+              TO_CHAR(rj.hora_fin_comida, 'HH24:MI') AS "finComida",
               CASE WHEN rj.hora_inicio_comida IS NOT NULL AND rj.hora_fin_comida IS NOT NULL
                         AND rj.hora_fin_comida > rj.hora_inicio_comida
                    THEN ROUND(EXTRACT(EPOCH FROM (rj.hora_fin_comida - rj.hora_inicio_comida)) / 60)::int
