@@ -58,6 +58,13 @@ async function setEstatusJornada(userId, estatus, db = pool) {
     `,
     [Number(userId), clave, etiqueta]
   );
+
+  // Historial para las gráficas del Centro de operaciones (migración 003).
+  // Va por fuera de `db` para no abortar una transacción si la tabla aún no existe.
+  pool
+    .query('INSERT INTO public.historial_estatus (id_ingeniero, estatus) VALUES ($1, $2)', [Number(userId), clave])
+    .catch((error) => console.error('No se pudo guardar el historial de estatus:', error.message));
+
   return clave;
 }
 

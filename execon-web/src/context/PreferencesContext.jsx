@@ -19,7 +19,7 @@ export const DEFAULT_PREFERENCES = {
 export const translations = {
   'es-MX': {
     navGeneral: 'Vista General',
-    navDistribution: 'Distribución de Onsite',
+    navDistribution: 'Incidentes y Onsites',
     navPlanning: 'Planeación',
     navShifts: 'Turnos y disponibilidad',
     navHours: 'Horas de jornada',
@@ -86,7 +86,7 @@ export const translations = {
   },
   'en-US': {
     navGeneral: 'Overview',
-    navDistribution: 'Onsite Distribution',
+    navDistribution: 'Incidents & Onsites',
     navPlanning: 'Planning',
     navShifts: 'Shifts & Availability',
     navHours: 'Work hours',

@@ -443,7 +443,10 @@ function IsmCell({ value }) {
 }
 
 /* ===================== PÁGINA PRINCIPAL ===================== */
-function DashboardPage() {
+// embedded: se muestra dentro de la pestaña Tendencias del Centro de operaciones
+// (sin el layout propio ni las tarjetas de estatus, que ya están en la vista Hoy).
+function DashboardPage({ embedded = false }) {
+  const Contenedor = embedded ? Box : DashboardLayout;
   const [period, setPeriod] = useState('Semana');
   const [selectedStatus, setSelectedStatus] = useState(null);
   const [selectedSite, setSelectedSite] = useState('todos');
@@ -559,7 +562,7 @@ function DashboardPage() {
   }, [loadDashboard]);
 
   // Refresco automático del tablero (estatus del personal en tiempo casi real)
-  usePolling(loadDashboard, 10000);
+  usePolling(loadDashboard, embedded ? 60000 : 10000);
 
   const handleCardClick = (cardId) => {
     setSelectedStatus((prev) => (prev === cardId ? null : cardId));
@@ -845,7 +848,7 @@ function DashboardPage() {
   const agentesTotales = Number(dashboardData.resumen?.agentesTotales) || 0;
 
   return (
-    <DashboardLayout>
+    <Contenedor>
       <Box sx={{ width: '100%', pb: 3 }}>
         {error && (
           <Alert
@@ -867,6 +870,7 @@ function DashboardPage() {
         )}
 
         {/* 1. TARJETAS KPI DE ESTATUS */}
+        {!embedded && (
         <Grid container spacing={1.5} sx={{ mb: 2.5 }}>
           {statusCards.map((card) => (
             <Grid key={card.id} size={{ xs: 12, sm: 6, lg: 4, xl: 2 }}>
@@ -878,6 +882,7 @@ function DashboardPage() {
             </Grid>
           ))}
         </Grid>
+        )}
 
         {/* 2. GRÁFICAS DE DISPONIBILIDAD Y REINCIDENCIAS */}
         <Paper
@@ -1244,7 +1249,7 @@ function DashboardPage() {
           </Grid>
         </Grid>
       </Box>
-    </DashboardLayout>
+    </Contenedor>
   );
 }
 

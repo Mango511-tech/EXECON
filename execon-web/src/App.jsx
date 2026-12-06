@@ -5,7 +5,7 @@ import {
   useLocation,
 } from 'react-router-dom';
 
-import DashboardPage from './pages/DashboardPage';
+import CentroOperacionesPage from './pages/supervisor/CentroOperacionesPage';
 import LoginPage from './pages/LoginPage';
 import OnsiteDistributionPage from './pages/OnsiteDistributionPage';
 import PlanningPage from './pages/PlanningPage';
@@ -187,7 +187,7 @@ function App() {
         path="/dashboard"
         element={
           <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>
-            <DashboardPage />
+            <CentroOperacionesPage />
           </RutaProtegida>
         }
       />
