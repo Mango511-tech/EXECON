@@ -29,6 +29,14 @@ pool
     );
   });
 
+// La operación es en Monterrey: sin esto Neon usa UTC y "hoy" cambia a las 18:00.
+const ZONA_HORARIA = process.env.DB_TIMEZONE || 'America/Monterrey';
+pool.on('connect', (client) => {
+  client
+    .query(`SELECT set_config('TimeZone', $1, false)`, [ZONA_HORARIA])
+    .catch((error) => console.error('No se pudo fijar la zona horaria:', error.message));
+});
+
 pool.on('error', (error) => {
   console.error(
     '🔴 Error inesperado en un cliente inactivo de PostgreSQL:',
