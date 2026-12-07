@@ -574,4 +574,173 @@ router.get('/tendencias', async (req, res) => {
   }
 });
 
+/* =========================================================
+   GET /api/centro/incidentes
+   Vista "Incidentes y Onsites": indicadores, gráficas,
+   ingenieros libres en mesa y lista de trabajo del día.
+   ========================================================= */
+router.get('/incidentes', async (req, res) => {
+  const params = [null, null];
+  // Consultas que solo usan incidentes: el filtro de plaza queda como $1
+  const CTE_INC = CTE_INCIDENTES.replaceAll('$2', '$1');
+  const soloInc = [null];
+  try {
+    const historial = await pool.query(`SELECT to_regclass('public.historial_estatus') IS NOT NULL AS existe`);
+    const hayHistorial = historial.rows[0].existe;
+
+    const [resumen, semana, porHora, libres, lista, mesaPorHora] = await Promise.all([
+      /* ---------- Indicadores ---------- */
+      pool.query(
+        `
+        WITH ${CTE_INC}
+        SELECT
+          COUNT(*) FILTER (WHERE estatus = 'PENDIENTE')::int AS pendientes,
+          COUNT(*) FILTER (WHERE estatus = 'PENDIENTE' AND prioridad IN ('P1', 'P2'))::int AS "criticosPendientes",
+          COUNT(*) FILTER (WHERE estatus = 'EN ATENCION')::int AS "enAtencion",
+          MAX(EXTRACT(EPOCH FROM (NOW() - COALESCE(inicio_atencion, creado))) / 60)
+            FILTER (WHERE estatus = 'EN ATENCION')::int AS "masLargoMin",
+          COUNT(*) FILTER (WHERE estatus = 'FINALIZADO' AND cerrado::date = CURRENT_DATE)::int AS "finalizadosHoy",
+          COUNT(*) FILTER (WHERE estatus = 'FINALIZADO' AND cerrado::date = CURRENT_DATE - 1)::int AS "finalizadosAyer",
+          COUNT(*) FILTER (WHERE creado::date = CURRENT_DATE)::int AS "creadosHoy",
+          COUNT(*)::int AS total
+        FROM inc
+        `,
+        soloInc,
+      ),
+
+      /* ---------- Últimos 7 días ---------- */
+      pool.query(
+        `
+        WITH ${CTE_INC},
+        dias AS (
+          SELECT d::date AS dia FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, INTERVAL '1 day') d
+        )
+        SELECT
+          TO_CHAR(dias.dia, 'YYYY-MM-DD') AS dia,
+          (SELECT COUNT(*)::int FROM inc WHERE inc.creado::date = dias.dia) AS creados,
+          -- Abiertos al terminar el día (o ahora, para hoy)
+          (SELECT COUNT(*)::int FROM inc
+            WHERE inc.creado < dias.dia + 1
+              AND (inc.cerrado IS NULL OR inc.cerrado >= dias.dia + 1)) AS abiertos,
+          (SELECT COUNT(*)::int FROM inc WHERE inc.estatus = 'FINALIZADO' AND inc.cerrado::date = dias.dia) AS finalizados,
+          (SELECT ROUND(AVG(EXTRACT(EPOCH FROM (inicio_atencion - creado)) / 60))::int FROM inc
+            WHERE inicio_atencion IS NOT NULL AND inicio_atencion::date = dias.dia AND inicio_atencion >= creado) AS respuesta,
+          (SELECT ROUND(AVG(EXTRACT(EPOCH FROM (cerrado - inicio_atencion)) / 60))::int FROM inc
+            WHERE estatus = 'FINALIZADO' AND inicio_atencion IS NOT NULL AND cerrado::date = dias.dia AND cerrado >= inicio_atencion) AS duracion
+        FROM dias
+        ORDER BY dias.dia
+        `,
+        soloInc,
+      ),
+
+      /* ---------- Creados y finalizados por hora hoy ---------- */
+      pool.query(
+        `
+        WITH ${CTE_INC}
+        SELECT
+          h,
+          (SELECT COUNT(*)::int FROM inc WHERE inc.creado::date = CURRENT_DATE AND EXTRACT(HOUR FROM inc.creado) = h) AS creados,
+          (SELECT COUNT(*)::int FROM inc WHERE inc.estatus = 'FINALIZADO' AND inc.cerrado::date = CURRENT_DATE AND EXTRACT(HOUR FROM inc.cerrado) = h) AS finalizados,
+          (h > EXTRACT(HOUR FROM LOCALTIME)) AS futura
+        FROM generate_series(0, 23) h
+        ORDER BY h
+        `,
+        soloInc,
+      ),
+
+      /* ---------- Ingenieros en mesa hoy, sin incidente en atención ---------- */
+      pool.query(
+        `
+        WITH ${CTE_INGENIEROS}, ${CTE_INCIDENTES}
+        SELECT
+          ing.id,
+          ing.nombre,
+          rj.estatus_actual AS actividad,
+          CASE WHEN rj.actualizado_en IS NULL THEN NULL
+               ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - rj.actualizado_en)) / 60))::int
+          END AS "minutosEnMesa",
+          (SELECT COUNT(*)::int FROM inc WHERE inc.id_ism = ing.id AND inc.estatus = 'FINALIZADO' AND inc.cerrado::date = CURRENT_DATE) AS "finalizadosHoy"
+        FROM ing
+        JOIN public.registros_jornada rj ON rj.id_ingeniero = ing.id AND rj.fecha = CURRENT_DATE
+        WHERE rj.estatus = 'mesa'
+          AND rj.hora_salida IS NULL
+          AND NOT EXISTS (SELECT 1 FROM inc WHERE inc.id_ism = ing.id AND inc.estatus = 'EN ATENCION')
+        ORDER BY rj.actualizado_en NULLS LAST, ing.nombre
+        `,
+        params,
+      ),
+
+      /* ---------- Lista de trabajo: abiertos + cerrados hoy ---------- */
+      pool.query(
+        `
+        WITH ${CTE_INC}
+        SELECT
+          inc.id, inc.folio, inc.resumen, inc.prioridad, inc.estatus, inc.plaza, inc.sitio,
+          inc.id_ism AS "idIsm",
+          u.nombre_completo AS ingeniero,
+          i.descripcion,
+          TO_CHAR(inc.creado, 'YYYY-MM-DD"T"HH24:MI') AS creado,
+          GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(inc.cerrado, NOW()) - inc.creado)) / 60))::int AS "minutosAbierto",
+          CASE WHEN inc.inicio_atencion IS NOT NULL
+               THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(inc.cerrado, NOW()) - inc.inicio_atencion)) / 60))::int
+          END AS "minutosAtencion",
+          (inc.inicio_atencion IS NOT NULL) AS atendiendo
+        FROM inc
+        JOIN public.incidentes i ON i.id = inc.id
+        LEFT JOIN public.usuarios u ON u.id = inc.id_ism
+        WHERE inc.estatus <> 'FINALIZADO' OR inc.cerrado::date = CURRENT_DATE
+        ORDER BY
+          CASE inc.estatus WHEN 'PENDIENTE' THEN 0 WHEN 'EN ATENCION' THEN 1 ELSE 2 END,
+          CASE WHEN inc.estatus = 'FINALIZADO' THEN NULL ELSE inc.prioridad END,
+          CASE WHEN inc.estatus = 'FINALIZADO' THEN inc.cerrado END DESC,
+          inc.creado
+        LIMIT 300
+        `,
+        soloInc,
+      ),
+
+      /* ---------- Ingenieros en mesa por hora hoy (historial) ---------- */
+      hayHistorial
+        ? pool.query(
+          `
+          WITH ${CTE_INGENIEROS},
+          horas AS (
+            SELECT h, LEAST(CURRENT_DATE + MAKE_TIME(h, 30, 0), LOCALTIMESTAMP) AS punto, (h > EXTRACT(HOUR FROM LOCALTIME)) AS futura
+            FROM generate_series(${HORA_INICIO_EJE}, ${HORA_FIN_EJE}) h
+          )
+          SELECT horas.h,
+            CASE WHEN horas.futura THEN NULL ELSE (
+              SELECT COUNT(*)::int FROM ing
+              WHERE (SELECT he.estatus FROM public.historial_estatus he
+                      WHERE he.id_ingeniero = ing.id
+                        AND he.desde::date = CURRENT_DATE
+                        AND he.desde <= horas.punto::timestamptz
+                      ORDER BY he.desde DESC LIMIT 1) = 'mesa'
+            ) END AS mesa
+          FROM horas
+          ORDER BY horas.h
+          `,
+          [null],
+        )
+        : Promise.resolve(null),
+    ]);
+
+    res.json({
+      success: true,
+      actualizado: new Date().toISOString(),
+      data: {
+        resumen: resumen.rows[0],
+        semana: semana.rows,
+        porHora: porHora.rows,
+        libres: libres.rows,
+        incidentes: lista.rows,
+        mesaPorHora: mesaPorHora ? mesaPorHora.rows.map((r) => r.mesa) : null,
+      },
+    });
+  } catch (error) {
+    console.error('Error en /api/centro/incidentes:', error);
+    res.status(500).json({ success: false, message: 'No fue posible obtener los incidentes.' });
+  }
+});
+
 module.exports = router;
