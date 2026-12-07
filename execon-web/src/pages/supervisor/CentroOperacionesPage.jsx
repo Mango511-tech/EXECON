@@ -73,7 +73,6 @@ const ESTATUS = {
   terminada: { label: 'Jornada terminada', color: C.faint, bg: C.track },
   vacaciones: { label: 'Vacaciones', color: C.muted, bg: C.track },
 };
-const ORDEN_ESTATUS = Object.keys(ESTATUS);
 
 const PRIORIDAD = {
   P1: { label: 'Crítica', color: C.red, bg: '#FDECEC' },
@@ -196,9 +195,17 @@ function Sparkline({ serie, color, titulo }) {
   );
 }
 
-function Kpi({ label, value, extra, color, serie, serieTitulo, foot, footColor }) {
+function Kpi({ label, value, extra, color, serie, serieTitulo, foot, footColor, onClick, activo }) {
   return (
-    <Box sx={{ ...cardSx, px: 1.75, py: 1.4, minWidth: 0 }}>
+    <Box
+      onClick={onClick}
+      title={onClick ? 'Clic para filtrar la tabla de ingenieros' : undefined}
+      sx={{
+        ...cardSx, px: 1.75, py: 1.4, minWidth: 0,
+        ...(onClick && { cursor: 'pointer', '&:hover': { borderColor: color } }),
+        ...(activo && { borderColor: color, boxShadow: `0 0 0 1px ${color}` }),
+      }}
+    >
       <Stack direction="row" spacing={0.9} sx={{ alignItems: 'center' }}>
         <Box sx={{ width: 3, height: 11, borderRadius: 2, bgcolor: color }} />
         <Etiqueta>{label}</Etiqueta>
@@ -312,10 +319,8 @@ function LiveCard({ actualizado, alertas, onRefresh, onExport, refrescando }) {
 /* ===================== Secciones ===================== */
 const selectSx = { height: 30, fontSize: '0.76rem', bgcolor: '#FFFFFF', minWidth: 118, '& .MuiSelect-select': { py: 0.5 } };
 
-function EstatusIngenieros({ ingenieros, resumen, filtros, plaza, turno, setParam, onSelect }) {
-  const [filtro, setFiltro] = useState(null);
+function EstatusIngenieros({ ingenieros, filtro, setFiltro, filtros, plaza, turno, setParam, onSelect }) {
   const [busqueda, setBusqueda] = useState('');
-  const total = resumen.total || 0;
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return ingenieros.filter((r) => (!filtro || r.estatus === filtro) && (!q || String(r.nombre).toLowerCase().includes(q)));
@@ -328,7 +333,16 @@ function EstatusIngenieros({ ingenieros, resumen, filtros, plaza, turno, setPara
     <Box sx={{ ...cardSx, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       <Box sx={{ px: 2, pt: 1.5, pb: 1 }}>
         <Stack direction="row" useFlexGap sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-          <Titulo>Estatus de ingenieros</Titulo>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
+            <Titulo>Estatus de ingenieros</Titulo>
+            {filtro && (
+              <Box component="button" type="button" onClick={() => setFiltro(null)}
+                sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 0.9, py: 0.2, border: 0, borderRadius: 999, bgcolor: ESTATUS[filtro].bg, color: ESTATUS[filtro].color, cursor: 'pointer', font: 'inherit', fontSize: '0.7rem', fontWeight: 600 }}>
+                {ESTATUS[filtro].label}
+                <CloseOutlined sx={{ fontSize: 13 }} />
+              </Box>
+            )}
+          </Stack>
           <Stack direction="row" useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.75 }}>
             <Select size="small" value={plaza} displayEmpty onChange={(e) => setParam('plaza', e.target.value)} sx={selectSx}>
               <MenuItem value="">Plaza: todas</MenuItem>
@@ -343,36 +357,6 @@ function EstatusIngenieros({ ingenieros, resumen, filtros, plaza, turno, setPara
               <InputBase value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar ingeniero" sx={{ fontSize: '0.76rem', flex: 1 }} />
             </Stack>
           </Stack>
-        </Stack>
-
-        {/* Barra apilada con la distribución actual */}
-        <Box sx={{ display: 'flex', gap: '2px', height: 7, borderRadius: 4, overflow: 'hidden', bgcolor: C.track, mt: 1.25 }}>
-          {total > 0 && ORDEN_ESTATUS.map((k) => (resumen[k] > 0 ? (
-            <Box key={k} sx={{ width: `${(resumen[k] / total) * 100}%`, bgcolor: ESTATUS[k].color }} />
-          ) : null))}
-        </Box>
-
-        {/* Leyenda: también filtra la tabla */}
-        <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', gap: 0.25, mt: 0.75 }}>
-          {ORDEN_ESTATUS.map((k) => {
-            const activo = filtro === k;
-            return (
-              <Box
-                key={k}
-                component="button"
-                type="button"
-                onClick={() => setFiltro(activo ? null : k)}
-                sx={{
-                  display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 0.8, py: 0.25, border: `1px solid ${activo ? ESTATUS[k].color : 'transparent'}`,
-                  borderRadius: 999, bgcolor: activo ? ESTATUS[k].bg : 'transparent', cursor: 'pointer', font: 'inherit',
-                }}
-              >
-                <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: ESTATUS[k].color }} />
-                <Typography component="span" sx={{ fontSize: '0.7rem', color: C.secondary }}>{ESTATUS[k].label}</Typography>
-                <Typography component="span" sx={{ fontSize: '0.7rem', fontWeight: 700, color: C.text }}>{resumen[k] || 0}</Typography>
-              </Box>
-            );
-          })}
         </Stack>
       </Box>
 
@@ -496,9 +480,9 @@ function DisponibilidadPorHora({ horas, horaActual }) {
       <Stack direction="row" useFlexGap sx={{ justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 1 }}>
         <Titulo sub="Ingenieros trabajando (sin comida) · hoy">Disponibilidad por hora</Titulo>
         <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-          {[['Registrado', C.blue], ['Ahora', C.brandGreen], ['Planeado por turno', C.navy]].map(([l, c], i) => (
+          {[['Registrado', C.blue], ['Ahora', C.brandGreen], ['Planeado por turno', '#E2E8F0']].map(([l, c]) => (
             <Stack key={l} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-              <Box sx={i === 2 ? { width: 10, height: 2, bgcolor: c, opacity: 0.55 } : { width: 8, height: 8, borderRadius: '2px', bgcolor: c }} />
+              <Box sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: c }} />
               <Typography sx={{ fontSize: '0.68rem', color: C.secondary }}>{l}</Typography>
             </Stack>
           ))}
@@ -507,14 +491,16 @@ function DisponibilidadPorHora({ horas, horaActual }) {
       <Box sx={{ display: 'grid', gridTemplateColumns: `repeat(${horas.length}, minmax(0, 1fr))`, gap: '5px', alignItems: 'end', height: alto + 16, mt: 1.25 }}>
         {horas.map((h) => {
           const futura = h.registrado == null;
-          const valor = futura ? h.planeado : h.registrado;
-          const color = futura ? '#DCE3EC' : h.h === horaActual ? C.brandGreen : C.blue;
+          const color = h.h === horaActual ? C.brandGreen : C.blue;
+          const alturaPlan = (h.planeado / max) * alto;
+          const alturaReg = futura ? 0 : (h.registrado / max) * alto;
           return (
             <Box key={h.h} title={`${String(h.h).padStart(2, '0')}:00 · registrado ${h.registrado ?? '—'} · planeado ${h.planeado}`} sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
-              <Box sx={{ position: 'relative', width: '100%', maxWidth: 24, height: alto, display: 'flex', alignItems: 'flex-end' }}>
-                <Box sx={{ width: '100%', height: `${(valor / max) * alto}px`, minHeight: valor ? 2 : 0, bgcolor: color, borderRadius: '3px 3px 0 0' }} />
-                {!futura && h.planeado > 0 && (
-                  <Box sx={{ position: 'absolute', left: -2, right: -2, bottom: `${(h.planeado / max) * alto}px`, height: 2, bgcolor: C.navy, opacity: 0.55 }} />
+              {/* Barra gris = planeado por turno; barra azul encima = registrado */}
+              <Box sx={{ position: 'relative', width: '100%', maxWidth: 24, height: alto }}>
+                <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: `${alturaPlan}px`, bgcolor: '#E2E8F0', borderRadius: '3px 3px 0 0' }} />
+                {!futura && (
+                  <Box sx={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: `${alturaReg}px`, minHeight: h.registrado ? 2 : 0, bgcolor: color, borderRadius: '3px 3px 0 0' }} />
                 )}
               </Box>
               <Typography sx={{ fontSize: '0.6rem', mt: 0.25, color: h.h === horaActual ? C.text : C.faint, fontWeight: h.h === horaActual ? 700 : 500 }}>{String(h.h).padStart(2, '0')}h</Typography>
@@ -653,6 +639,8 @@ function DetalleIngeniero({ ingeniero, onClose }) {
 /* ===================== Vista "Hoy" ===================== */
 function VistaHoy({ datos, alertas, actualizado, plaza, turno, setParam, onRefresh, refrescando, onExport }) {
   const [seleccionado, setSeleccionado] = useState(null);
+  const [filtro, setFiltro] = useState(null);
+  const alternar = (k) => () => setFiltro((f) => (f === k ? null : k));
 
   const { resumen, incidentes: inc, comparacion } = datos;
   const ingenieros = useMemo(
@@ -683,16 +671,19 @@ function VistaHoy({ datos, alertas, actualizado, plaza, turno, setParam, onRefre
         />
         <Kpi
           label="En campo" value={resumen.campo} color={ESTATUS.campo.color}
+          onClick={alternar('campo')} activo={filtro === 'campo'}
           serie={serieCampo} serieTitulo="En campo por hora · hoy"
           foot={`${pct(resumen.campo, resumen.activos)} % de activos`}
         />
         <Kpi
           label="En mesa" value={resumen.mesa} color={ESTATUS.mesa.color}
+          onClick={alternar('mesa')} activo={filtro === 'mesa'}
           serie={serieMesa} serieTitulo="En mesa por hora · hoy"
           foot={`${pct(resumen.mesa, resumen.activos)} % de activos`}
         />
         <Kpi
           label="Sin reportar" value={resumen.sin_reportar} color={C.red}
+          onClick={alternar('sin_reportar')} activo={filtro === 'sin_reportar'}
           serie={serieSinReportar} serieTitulo="Sin registro de entrada por día · últimos 7 días"
           foot={sinReportarLargo ? `${sinReportarLargo} con más de 2 h` : `${resumen.terminada} cerraron jornada`}
           footColor={sinReportarLargo ? C.redText : C.muted}
@@ -713,7 +704,7 @@ function VistaHoy({ datos, alertas, actualizado, plaza, turno, setParam, onRefre
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 330px' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
         <EstatusIngenieros
-          ingenieros={ingenieros} resumen={resumen} filtros={datos.filtros}
+          ingenieros={ingenieros} filtro={filtro} setFiltro={setFiltro} filtros={datos.filtros}
           plaza={plaza} turno={turno} setParam={setParam}
           onSelect={setSeleccionado}
         />

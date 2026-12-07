@@ -81,6 +81,11 @@ export const dashboardService = {
     );
   },
 
+  // Tendencias calculadas desde tablas base: periodo = semana | mes | dia
+  getTendencias({ periodo } = {}) {
+    return request(`/centro/tendencias${buildQuery({ periodo })}`);
+  },
+
   getSitios() {
     return request('/catalogos/sitios');
   },

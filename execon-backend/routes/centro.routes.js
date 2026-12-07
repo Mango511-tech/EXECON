@@ -102,7 +102,11 @@ router.get('/hoy', async (req, res) => {
   const params = [turno, plaza];
 
   try {
-    const [personal, cola, flujo, horas, ayer, catalogos] = await Promise.all([
+    // El historial de estatus llega con la migración 003; si aún no existe, esas gráficas salen vacías.
+    const historial = await pool.query(`SELECT to_regclass('public.historial_estatus') IS NOT NULL AS existe`);
+    const hayHistorial = historial.rows[0].existe;
+
+    const [personal, cola, flujo, horas, ayer, catalogos, semana, porHora] = await Promise.all([
       /* ---------- Estatus de cada ingeniero ---------- */
       pool.query(
         `
@@ -288,6 +292,67 @@ router.get('/hoy', async (req, res) => {
           ORDER BY hora_inicio, nombre
         `),
       ]),
+
+      /* ---------- Últimos 7 días (gráficas de las tarjetas) ---------- */
+      pool.query(
+        `
+        WITH ${CTE_INGENIEROS}, ${CTE_INCIDENTES},
+        filtrados AS (
+          SELECT * FROM inc
+          WHERE $1::int IS NULL OR inc.id_ism IS NULL OR inc.id_ism IN (SELECT id FROM ing)
+        ),
+        dias AS (
+          SELECT d::date AS dia FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, INTERVAL '1 day') d
+        )
+        SELECT
+          TO_CHAR(dias.dia, 'YYYY-MM-DD') AS dia,
+          (SELECT COUNT(*)::int FROM ing
+            WHERE NOT EXISTS (
+                    SELECT 1 FROM public.registros_jornada rj
+                    WHERE rj.id_ingeniero = ing.id AND rj.fecha = dias.dia AND rj.hora_entrada IS NOT NULL)
+              AND NOT EXISTS (
+                    SELECT 1 FROM public.planeacion_eventos p
+                    WHERE p.id_usuario = ing.id AND p.tipo = 'VACACIONES' AND dias.dia BETWEEN p.fecha_inicio AND p.fecha_fin)
+          ) AS "sinReportar",
+          (SELECT COUNT(*)::int FROM filtrados WHERE filtrados.creado::date = dias.dia) AS creados,
+          (SELECT ROUND(AVG(EXTRACT(EPOCH FROM (inicio_atencion - creado)) / 60))::int FROM filtrados
+            WHERE inicio_atencion IS NOT NULL AND inicio_atencion::date = dias.dia AND inicio_atencion >= creado) AS respuesta
+        FROM dias
+        ORDER BY dias.dia
+        `,
+        params,
+      ),
+
+      /* ---------- En campo / en mesa por hora hoy (historial de estatus) ---------- */
+      hayHistorial
+        ? pool.query(
+          `
+          WITH ${CTE_INGENIEROS},
+          horas AS (
+            SELECT h, LEAST(CURRENT_DATE + MAKE_TIME(h, 30, 0), NOW()::timestamp) AS punto
+            FROM generate_series(${HORA_INICIO_EJE}, LEAST(${HORA_FIN_EJE}, EXTRACT(HOUR FROM LOCALTIME)::int)) h
+          )
+          SELECT
+            horas.h,
+            COUNT(*) FILTER (WHERE ult.estatus = 'campo')::int AS campo,
+            COUNT(*) FILTER (WHERE ult.estatus = 'mesa')::int AS mesa
+          FROM horas
+          CROSS JOIN ing
+          LEFT JOIN LATERAL (
+            SELECT he.estatus
+            FROM public.historial_estatus he
+            WHERE he.id_ingeniero = ing.id
+              AND he.desde >= CURRENT_DATE
+              AND he.desde <= horas.punto
+            ORDER BY he.desde DESC
+            LIMIT 1
+          ) ult ON TRUE
+          GROUP BY horas.h
+          ORDER BY horas.h
+          `,
+          [turno],
+        )
+        : Promise.resolve(null),
     ]);
 
     const resumen = {
@@ -321,6 +386,11 @@ router.get('/hoy', async (req, res) => {
         ingenieros: personal.rows,
         cola: cola.rows,
         disponibilidad: horas.rows,
+        series: {
+          semana: semana.rows,
+          // null = falta la migración 003 (no hay historial que graficar)
+          porHora: porHora ? porHora.rows : null,
+        },
         filtros: {
           plazas: catalogos[0].rows.map((r) => r.plaza),
           turnos: catalogos[1].rows,
@@ -330,6 +400,177 @@ router.get('/hoy', async (req, res) => {
   } catch (error) {
     console.error('Error en centro/hoy:', error);
     res.status(500).json({ success: false, message: 'No fue posible obtener el centro de operaciones.' });
+  }
+});
+
+/*
+  GET /api/centro/tendencias?periodo=semana|mes|dia
+
+  Pestaña Tendencias. Todo sale de tablas base para que el periodo sí cambie los datos.
+    semana = últimos 7 días, mes = últimos 30 días, dia = hoy (por hora).
+
+  Disponibilidad = ingenieros que registraron entrada / ingenieros que debían trabajar.
+    "Debía trabajar": tiene turno vigente que incluye ese día de la semana; si no tiene
+    asignación de turno, de lunes a viernes. No cuenta vacaciones ni días previos a su alta.
+  Reincidencia por estatus (en el periodo):
+    sin_reportar = días en que debía trabajar y no registró entrada
+    vacaciones   = días de vacaciones planeadas
+    campo / mesa / comida / proyecto = veces que entró a ese estatus (historial_estatus);
+      para días sin historial (antes de la migración 003) cuenta el último estatus del día.
+*/
+const DIAS_PERIODO = { semana: 7, mes: 30, dia: 1 };
+
+const CTE_ESPERADOS = `
+  ing AS (
+    SELECT u.id, COALESCE(u.creado_en::date, DATE '2000-01-01') AS alta
+    FROM public.usuarios u WHERE ${ES_INGENIERO}
+  ),
+  dias AS (
+    SELECT d::date AS dia FROM generate_series(CURRENT_DATE - ($1::int - 1), CURRENT_DATE, INTERVAL '1 day') d
+  ),
+  esperado AS (
+    SELECT ing.id, dias.dia
+    FROM ing CROSS JOIN dias
+    WHERE dias.dia >= ing.alta -- no cuenta días antes de que existiera el usuario
+      AND NOT EXISTS (
+            SELECT 1 FROM public.planeacion_eventos p
+            WHERE p.id_usuario = ing.id AND p.tipo = 'VACACIONES' AND dias.dia BETWEEN p.fecha_inicio AND p.fecha_fin)
+      AND CASE
+            WHEN EXISTS (
+              SELECT 1 FROM public.asignaciones_turno a
+              WHERE a.id_ingeniero = ing.id AND COALESCE(a.cancelada, FALSE) = FALSE
+                AND dias.dia BETWEEN a.fecha_inicio AND COALESCE(a.fecha_fin, dias.dia))
+            THEN EXISTS (
+              SELECT 1 FROM public.asignaciones_turno a
+              JOIN public.turnos t ON t.id = a.id_turno
+              WHERE a.id_ingeniero = ing.id AND COALESCE(a.cancelada, FALSE) = FALSE
+                AND dias.dia BETWEEN a.fecha_inicio AND COALESCE(a.fecha_fin, dias.dia)
+                AND EXTRACT(ISODOW FROM dias.dia)::int = ANY (t.dias_semana))
+            ELSE EXTRACT(ISODOW FROM dias.dia) < 6
+          END
+  )
+`;
+
+router.get('/tendencias', async (req, res) => {
+  const periodo = Object.hasOwn(DIAS_PERIODO, String(req.query.periodo)) ? String(req.query.periodo) : 'semana';
+  const nDias = DIAS_PERIODO[periodo];
+
+  try {
+    const historial = await pool.query(`SELECT to_regclass('public.historial_estatus') IS NOT NULL AS existe`);
+    const hayHistorial = historial.rows[0].existe;
+
+    const disponibilidadSql = periodo === 'dia'
+      ? `
+        WITH ${CTE_ESPERADOS},
+        horas AS (
+          SELECT h, LEAST(MAKE_TIME(h, 30, 0), LOCALTIME) AS punto
+          FROM generate_series(${HORA_INICIO_EJE}, LEAST(${HORA_FIN_EJE}, EXTRACT(HOUR FROM LOCALTIME)::int)) h
+        )
+        SELECT
+          horas.h AS clave,
+          (SELECT COUNT(*) FROM esperado) ::int AS esperados,
+          (SELECT COUNT(*)::int
+             FROM esperado e
+             JOIN public.registros_jornada rj ON rj.id_ingeniero = e.id AND rj.fecha = CURRENT_DATE
+            WHERE rj.hora_entrada <= horas.punto
+              AND (rj.hora_salida IS NULL OR rj.hora_salida > horas.punto)
+              AND NOT COALESCE(
+                    rj.hora_inicio_comida <= horas.punto
+                    AND COALESCE(rj.hora_fin_comida, CASE WHEN rj.estatus = 'comida' THEN TIME '23:59:59' END) > horas.punto,
+                    FALSE)
+          ) AS presentes
+        FROM horas
+        ORDER BY horas.h
+        `
+      : `
+        WITH ${CTE_ESPERADOS}
+        SELECT
+          TO_CHAR(dias.dia, 'YYYY-MM-DD') AS clave,
+          COUNT(e.id)::int AS esperados,
+          COUNT(e.id) FILTER (WHERE EXISTS (
+            SELECT 1 FROM public.registros_jornada rj
+            WHERE rj.id_ingeniero = e.id AND rj.fecha = e.dia AND rj.hora_entrada IS NOT NULL))::int AS presentes
+        FROM dias
+        LEFT JOIN esperado e ON e.dia = dias.dia
+        GROUP BY dias.dia
+        ORDER BY dias.dia
+        `;
+
+    const cambiosSql = hayHistorial
+      ? `
+        cambios AS (
+          SELECT he.id_ingeniero AS id, he.desde::date AS dia, he.estatus
+          FROM public.historial_estatus he
+          JOIN ing ON ing.id = he.id_ingeniero
+          WHERE he.desde::date BETWEEN CURRENT_DATE - ($1::int - 1) AND CURRENT_DATE
+            AND he.estatus IN ('campo', 'mesa', 'comida', 'proyecto')
+        ),
+        `
+      : `
+        cambios AS (
+          SELECT NULL::int AS id, NULL::date AS dia, NULL::text AS estatus WHERE FALSE
+        ),
+        `;
+
+    const [disponibilidad, reincidencia] = await Promise.all([
+      pool.query(disponibilidadSql, [nDias]),
+      pool.query(
+        `
+        WITH ${CTE_ESPERADOS},
+        ${cambiosSql}
+        ultimos AS (
+          -- Días sin historial: se usa el último estatus guardado del día
+          SELECT rj.id_ingeniero AS id, rj.fecha AS dia, rj.estatus
+          FROM public.registros_jornada rj
+          JOIN ing ON ing.id = rj.id_ingeniero
+          WHERE rj.fecha BETWEEN CURRENT_DATE - ($1::int - 1) AND CURRENT_DATE
+            AND rj.estatus IN ('campo', 'mesa', 'comida', 'proyecto')
+            AND NOT EXISTS (SELECT 1 FROM cambios c WHERE c.id = rj.id_ingeniero AND c.dia = rj.fecha)
+        ),
+        estatus AS (
+          SELECT estatus FROM cambios
+          UNION ALL
+          SELECT estatus FROM ultimos
+          UNION ALL
+          SELECT 'sin_reportar' FROM esperado e
+           WHERE NOT EXISTS (
+             SELECT 1 FROM public.registros_jornada rj
+             WHERE rj.id_ingeniero = e.id AND rj.fecha = e.dia AND rj.hora_entrada IS NOT NULL)
+          UNION ALL
+          SELECT 'vacaciones' FROM ing CROSS JOIN dias
+           WHERE EXISTS (
+             SELECT 1 FROM public.planeacion_eventos p
+             WHERE p.id_usuario = ing.id AND p.tipo = 'VACACIONES' AND dias.dia BETWEEN p.fecha_inicio AND p.fecha_fin)
+        )
+        SELECT estatus, COUNT(*)::int AS total FROM estatus GROUP BY estatus
+        `,
+        [nDias],
+      ),
+    ]);
+
+    const serie = disponibilidad.rows.map((r) => ({
+      clave: r.clave,
+      esperados: r.esperados,
+      presentes: r.presentes,
+      porcentaje: r.esperados > 0 ? Math.round((r.presentes / r.esperados) * 100) : null,
+    }));
+    const conDato = serie.filter((r) => r.porcentaje != null);
+    const promedio = conDato.length
+      ? Math.round(conDato.reduce((a, r) => a + r.porcentaje, 0) / conDato.length)
+      : null;
+
+    res.json({
+      success: true,
+      data: {
+        periodo,
+        disponibilidad: serie,
+        promedio,
+        reincidencia: reincidencia.rows,
+      },
+    });
+  } catch (error) {
+    console.error('Error en centro/tendencias:', error);
+    res.status(500).json({ success: false, message: 'No fue posible obtener las tendencias.' });
   }
 });
 

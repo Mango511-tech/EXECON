@@ -31,6 +31,7 @@ import ReactECharts from 'echarts-for-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import usePolling from '../hooks/usePolling';
 
+import { usePreferences } from '../context/PreferencesContext';
 import DashboardLayout from '../layouts/DashboardLayout';
 import { dashboardService } from '../services/dashboardService';
 
@@ -121,27 +122,27 @@ const RECURRENCE_CONFIG = [
 ];
 
 const PERIOD_OPTIONS = ['Semana', 'Mes', 'Día'];
+const PERIODO_API = { Semana: 'semana', Mes: 'mes', 'Día': 'dia' };
+const PERIODO_TEXTO = {
+  Semana: { hint: 'por día · últimos 7 días', promedio: 'Promedio de los últimos 7 días' },
+  Mes: { hint: 'por día · últimos 30 días', promedio: 'Promedio de los últimos 30 días' },
+  'Día': { hint: 'por hora · hoy', promedio: 'Promedio de hoy por hora' },
+};
+
+// Etiqueta del eje según el periodo y el idioma elegido en Configuración
+function etiquetaPeriodo(clave, period, locale) {
+  if (typeof clave === 'number') return `${String(clave).padStart(2, '0')}h`;
+  const [y, m, d] = String(clave).split('-').map(Number);
+  if (!y || !m || !d) return String(clave || '');
+  const fecha = new Date(y, m - 1, d);
+  const opciones = period === 'Mes' ? { day: 'numeric', month: 'short' } : { weekday: 'short' };
+  const texto = new Intl.DateTimeFormat(locale, opciones).format(fecha).replace('.', '');
+  return texto.charAt(0).toUpperCase() + texto.slice(1);
+}
 
 /* ===================== UTILIDADES ===================== */
 function formatDateForApi(date) {
   return date.toISOString().split('T')[0];
-}
-
-function getWeekRange() {
-  const currentDate = new Date();
-  const day = currentDate.getDay();
-  const differenceToMonday = day === 0 ? -6 : 1 - day;
-
-  const start = new Date(currentDate);
-  start.setDate(currentDate.getDate() + differenceToMonday);
-
-  const end = new Date(start);
-  end.setDate(start.getDate() + 6);
-
-  return {
-    fechaInicio: formatDateForApi(start),
-    fechaFin: formatDateForApi(end),
-  };
 }
 
 function getInitialDashboardData() {
@@ -159,6 +160,7 @@ function getInitialDashboardData() {
     },
     disponibilidad: [],
     reincidencia: [],
+    promedio: null,
     volumetria: [],
   };
 }
@@ -457,7 +459,8 @@ function DashboardPage({ embedded = false }) {
   const [loadingSites, setLoadingSites] = useState(true);
   const [error, setError] = useState('');
 
-  const weekRange = useMemo(() => getWeekRange(), []);
+  const { preferences } = usePreferences();
+  const locale = preferences?.idioma === 'en-US' ? 'en-US' : 'es-MX';
 
   const statusCards = useMemo(() => {
     return STATUS_CONFIG.map((config) => ({
@@ -512,22 +515,13 @@ function DashboardPage({ embedded = false }) {
     const siteId = selectedSite === 'todos' ? undefined : selectedSite;
 
     try {
-      const [resumen, disponibilidad, reincidencia, volumetria] =
+      const [resumen, tendencias, volumetria] =
         await Promise.all([
           dashboardService.getResumen({
             fecha: formatDateForApi(new Date()),
             sitioId: siteId,
           }),
-          dashboardService.getDisponibilidad({
-            fechaInicio: weekRange.fechaInicio,
-            fechaFin: weekRange.fechaFin,
-            sitioId: siteId,
-          }),
-          dashboardService.getReincidencia({
-            fechaInicio: weekRange.fechaInicio,
-            fechaFin: weekRange.fechaFin,
-            sitioId: siteId,
-          }),
+          dashboardService.getTendencias({ periodo: PERIODO_API[period] }),
           dashboardService.getVolumetria({
             periodo: period,
             fecha: formatDateForApi(new Date()),
@@ -537,8 +531,9 @@ function DashboardPage({ embedded = false }) {
 
       setDashboardData({
         resumen: resumen || getInitialDashboardData().resumen,
-        disponibilidad: Array.isArray(disponibilidad) ? disponibilidad : [],
-        reincidencia: Array.isArray(reincidencia) ? reincidencia : [],
+        disponibilidad: Array.isArray(tendencias?.disponibilidad) ? tendencias.disponibilidad : [],
+        reincidencia: Array.isArray(tendencias?.reincidencia) ? tendencias.reincidencia : [],
+        promedio: tendencias?.promedio ?? null,
         volumetria: Array.isArray(volumetria) ? volumetria : [],
       });
     } catch (requestError) {
@@ -551,7 +546,7 @@ function DashboardPage({ embedded = false }) {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [period, selectedSite, weekRange]);
+  }, [period, selectedSite]);
 
   useEffect(() => {
     loadSites();
@@ -571,12 +566,11 @@ function DashboardPage({ embedded = false }) {
   /* ---------- Gráfica de disponibilidad (línea con degradado) ---------- */
   const availabilityOption = useMemo(() => {
     const labels = dashboardData.disponibilidad.map(
-      (item) => item.dia || item.fecha || '',
+      (item) => etiquetaPeriodo(item.clave, period, locale),
     );
 
-    const values = dashboardData.disponibilidad.map(
-      (item) => Number(item.porcentaje ?? item.disponibilidad ?? 0),
-    );
+    // null = ese día nadie debía trabajar (no se dibuja)
+    const values = dashboardData.disponibilidad.map((item) => item.porcentaje ?? null);
 
     return {
       animationDuration: 600,
@@ -637,7 +631,7 @@ function DashboardPage({ embedded = false }) {
         },
       ],
     };
-  }, [dashboardData.disponibilidad]);
+  }, [dashboardData.disponibilidad, period, locale]);
 
   /* ---------- Gráfica de reincidencia (barras horizontales) ---------- */
   const recurrenceOption = useMemo(() => {
@@ -712,12 +706,11 @@ function DashboardPage({ embedded = false }) {
   /* ---------- Sparkline compacto de disponibilidad ---------- */
   const compactAvailabilityOption = useMemo(() => {
     const labels = dashboardData.disponibilidad.map(
-      (item) => item.dia || item.fecha || '',
+      (item) => etiquetaPeriodo(item.clave, period, locale),
     );
 
-    const values = dashboardData.disponibilidad.map(
-      (item) => Number(item.porcentaje ?? item.disponibilidad ?? 0),
-    );
+    // null = ese día nadie debía trabajar (no se dibuja)
+    const values = dashboardData.disponibilidad.map((item) => item.porcentaje ?? null);
 
     return {
       animation: false,
@@ -748,7 +741,7 @@ function DashboardPage({ embedded = false }) {
         },
       ],
     };
-  }, [dashboardData.disponibilidad]);
+  }, [dashboardData.disponibilidad, period, locale]);
 
   /* ---------- Columnas de la tabla de volumetría ---------- */
   const columns = [
@@ -841,8 +834,7 @@ function DashboardPage({ embedded = false }) {
     },
   ];
 
-  const disponibilidadEfectiva =
-    Number(dashboardData.resumen?.disponibilidadEfectiva) || 0;
+  const disponibilidadEfectiva = Number(dashboardData.promedio) || 0;
 
   const agentesActivos = Number(dashboardData.resumen?.agentesActivos) || 0;
   const agentesTotales = Number(dashboardData.resumen?.agentesTotales) || 0;
@@ -896,7 +888,7 @@ function DashboardPage({ embedded = false }) {
         >
           <CardHead
             title="Disponibilidad y tendencias"
-            hint="Porcentaje de disponibilidad efectiva por día · última semana"
+            hint={`Porcentaje de disponibilidad efectiva ${PERIODO_TEXTO[period].hint}`}
           >
             <SegmentedControl value={period} onChange={setPeriod} />
           </CardHead>
@@ -923,7 +915,7 @@ function DashboardPage({ embedded = false }) {
                     textTransform: 'uppercase',
                   }}
                 >
-                  Disponibilidad por día
+                  {period === 'Día' ? 'Disponibilidad por hora' : 'Disponibilidad por día'}
                 </Typography>
 
                 <Box sx={{ height: 210 }}>
@@ -1142,7 +1134,7 @@ function DashboardPage({ embedded = false }) {
                 <Typography
                   sx={{ mt: 0.5, color: TOKENS.text3, fontSize: '0.74rem' }}
                 >
-                  Promedio semanal del equipo
+                  {PERIODO_TEXTO[period].promedio}
                 </Typography>
                 <Box sx={{ height: 64, mt: 1.5, minWidth: 160 }}>
                   <ReactECharts
