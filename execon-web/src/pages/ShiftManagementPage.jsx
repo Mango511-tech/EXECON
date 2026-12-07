@@ -29,7 +29,7 @@ import {
   Typography,
 } from '@mui/material';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 
 import api from '../api/client';
 import DashboardLayout from '../layouts/DashboardLayout';
@@ -172,7 +172,9 @@ function mostrarFecha(fecha) {
     : String(fecha);
 }
 
-function ShiftManagementPage() {
+function ShiftManagementPage({ embedded = false }) {
+  // embedded: se muestra dentro de la vista de Turnos (sin su propio DashboardLayout)
+  const Contenedor = embedded ? Fragment : DashboardLayout;
   const [turnos, setTurnos] = useState([]);
   const [ingenieros, setIngenieros] = useState([]);
   const [asignaciones, setAsignaciones] = useState([]);
@@ -446,7 +448,7 @@ function ShiftManagementPage() {
   }
 
   return (
-    <DashboardLayout>
+    <Contenedor>
       <Box sx={{ pt: 1, pb: 3 }}>
         {/* ALERTAS DE ERROR O ESTADO */}
         {mensaje && (
@@ -1198,7 +1200,7 @@ function ShiftManagementPage() {
           </Stack>
         )}
       </Box>
-    </DashboardLayout>
+    </Contenedor>
   );
 }
 

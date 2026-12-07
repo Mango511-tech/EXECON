@@ -6,11 +6,11 @@ import {
 } from 'react-router-dom';
 
 import CentroOperacionesPage from './pages/supervisor/CentroOperacionesPage';
+import TurnosPage from './pages/supervisor/TurnosPage';
 import LoginPage from './pages/LoginPage';
 import OnsiteDistributionPage from './pages/OnsiteDistributionPage';
 import PlanningPage from './pages/PlanningPage';
 import SettingsPage from './pages/SettingsPage';
-import ShiftManagementPage from './pages/ShiftManagementPage';
 import UserManagementPage from './pages/UserManagementPage';
 import WorkHoursPage from './pages/WorkHoursPage';
 
@@ -223,7 +223,7 @@ function App() {
         path="/turnos"
         element={
           <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>
-            <ShiftManagementPage />
+            <TurnosPage />
           </RutaProtegida>
         }
       />
