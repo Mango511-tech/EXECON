@@ -1,1259 +1,374 @@
-import {
-  AddOutlined,
-  ArrowBackOutlined,
-  AssignmentOutlined,
-  BusinessCenterOutlined,
-  GroupsOutlined,
-  LocationOnOutlined,
-  RefreshOutlined,
-  RestaurantOutlined,
-  ScheduleOutlined,
-  SearchOutlined,
-  SendOutlined,
-  WarningAmberOutlined,
-  WbSunnyOutlined,
-} from '@mui/icons-material';
+import { ErrorOutlineOutlined, RefreshOutlined } from '@mui/icons-material';
+import { Alert, Box, Button, CircularProgress, MenuItem, Select, Snackbar, Stack, Typography } from '@mui/material';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import api from '../../api/client';
 import {
-  Alert,
-  Box,
-  Button,
-  Chip,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  FormControl,
-  InputAdornment,
-  InputLabel,
-  MenuItem,
-  Paper,
-  Select,
-  Stack,
-  Tab,
-  Tabs,
-  TextField,
-  Typography,
-} from '@mui/material';
-
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+  AccionesCard,
+  ChipEstatusIsm,
+  DetalleIncidente,
+  FormularioIncidente,
+  IncidentesPorHora,
+  MenuAsignar,
+  MenuPendientes,
+} from '../../components/centro/incidentes';
+import { MIN_CRITICO_SIN_ASIGNAR, calcularAlertas, safeText, ubicacionDe } from '../../components/centro/incidentesUtil';
+import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
+import { Avatar, ChipPrioridad, Kpi, Titulo } from '../../components/centro/ui';
 import usePolling from '../../hooks/usePolling';
-import { useLocation, useNavigate } from 'react-router-dom';
+import useTx from '../../hooks/useTx';
+import DistributorLayout from '../../layouts/DistributorLayout';
 
-import DistribuidorLayout from '../../layouts/DistributorLayout';
-import { usePreferences } from '../../context/PreferencesContext';
-import StatusSummaryCards from '../../components/StatusSummaryCards';
+const panelSx = { ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, overflow: 'hidden' };
+const listaSx = { flex: 1, minHeight: 0, overflow: 'auto', maxHeight: { xs: 420, lg: 'none' } };
+const btnAsignarSx = { height: 24, px: 1.1, minWidth: 0, fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap', bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } };
+const vacioSx = { textAlign: 'center', px: 2, py: 5, fontSize: '0.8rem', color: C.muted };
 
-const API_URL = (
-  import.meta.env.VITE_API_URL || 'http://localhost:3000/api'
-).replace(/\/+$/, '');
+const SEGMENTOS = [
+  { clave: 'todos', es: 'Todos', en: 'All', filtro: () => true },
+  { clave: 'mesa', es: 'En mesa', en: 'At desk', filtro: (r) => r.estatus === 'mesa' },
+  { clave: 'campo', es: 'En campo', en: 'In field', filtro: (r) => r.estatus === 'campo' },
+];
 
-const EMPTY_INCIDENT_FORM = {
-  folio: '',
-  idSitio: '',
-  nombreSitio: '',
-  plaza: '',
-  compania: '',
-  resumen: '',
-  descripcion: '',
-  prioridad: '3',
-  idIsmAsignado: '',
-};
-
-const panelSx = {
-  border: '1px solid #E7EDF4',
-  borderRadius: 1.5,
-};
-
-function normalizeText(value) {
-  return String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .toLowerCase();
+// 45 -> "45 min", 70 -> "1 h 10", 3000 -> "2 d" (cabe en la tarjeta a 1366 px)
+function tiempoCorto(m) {
+  if (m < 60) return `${m} min`;
+  return m < 1440 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${Math.floor(m / 1440)} d`;
 }
 
-function normalizeStatus(value) {
-  return normalizeText(value).replace(/[\s_-]+/g, '').toUpperCase();
-}
+const mismaPlaza = (a, b) => Boolean(a && b) && safeText(a).toLowerCase() === safeText(b).toLowerCase();
 
-function normalizePriority(value) {
-  const priority = String(value ?? '').trim().toUpperCase();
-  const match = priority.match(/^P?([1-5])$/);
-  return match ? `P${match[1]}` : 'P3';
-}
+const consultar = () => Promise.all([api.get('/centro/incidentes'), api.get('/centro/ism-ahora'), api.get('/jornada/mia')])
+  .then(([inc, ism, jornada]) => ({ ...inc.data.data, ...ism.data.data, jornada: jornada.data.data }));
 
-function getStatusStyle(status, isEnglish = false) {
-  const normalized = normalizeStatus(status);
-
-  if (normalized === 'PENDIENTE') {
-    return { label: isEnglish ? 'Pending' : 'Pendiente', background: '#FFF7ED', color: '#C2410C' };
-  }
-  if (normalized === 'ENATENCION' || normalized === 'EN ATENCION') {
-    return { label: isEnglish ? 'In progress' : 'En atención', background: '#ECFDF3', color: '#168A4A' };
-  }
-  if (normalized === 'FINALIZADO') {
-    return { label: isEnglish ? 'Completed' : 'Finalizado', background: '#EAF4FF', color: '#1664A7' };
-  }
-  if (normalized === 'SINREPORTAR') {
-    return { label: isEnglish ? 'Unreported' : 'Sin reportar', background: '#F1F5F9', color: '#64748B' };
-  }
-
-  return { label: status || (isEnglish ? 'Pending' : 'Pendiente'), background: '#F1F5F9', color: '#64748B' };
-}
-
-function getIncidentSummary(incident) {
-  return incident.incidente || incident.resumen || '';
-}
-
-function getIncidentLocation(incident) {
-  return incident.ubicacion || incident.nombreSitio || incident.plaza || '';
-}
-
-function getEngineerStatus(eng, isEnglish) {
-  const status = normalizeStatus(eng.estatus || 'MESA');
-  if (!status || status === 'MESA' || status === 'ENMESA' || status === 'DISPONIBLE') {
-    return isEnglish ? 'At desk' : 'En mesa (Disponible)';
-  }
-  const labels = {
-    ENCAMPO: isEnglish ? 'In field' : 'En campo',
-    CAMPO: isEnglish ? 'In field' : 'En campo',
-    COMIDA: isEnglish ? 'At lunch' : 'En comida',
-    ENCOMIDA: isEnglish ? 'At lunch' : 'En comida',
-    ENPROYECTO: isEnglish ? 'On project' : 'En proyecto',
-    PROYECTO: isEnglish ? 'On project' : 'En proyecto',
-    VACACIONES: isEnglish ? 'On vacation' : 'En vacaciones',
-    SINREPORTAR: isEnglish ? 'Unreported' : 'Sin reportar',
-    FUERATURNO: isEnglish ? 'Off shift' : 'Fuera de turno',
-  };
-  return labels[status] || eng.estatus || (isEnglish ? 'Unreported' : 'Sin reportar');
-}
-
-function getShiftSchedule(engineer, isEnglish) {
-  const schedule = engineer.turnoHorario || engineer.horario;
-  if (!schedule) return isEnglish ? 'Morning (08:00 - 17:00)' : 'Matutino (08:00 - 17:00)';
-  if (!isEnglish) return schedule;
-  return schedule
-    .replace(/Matutino/gi, 'Morning')
-    .replace(/Vespertino/gi, 'Afternoon')
-    .replace(/Nocturno/gi, 'Night');
-}
-
-async function apiRequest(endpoint, options = {}, fallbackMessage = 'No fue posible completar la operación.') {
-  const token = localStorage.getItem('execon_token');
-
-  const response = await fetch(`${API_URL}${endpoint}`, {
-    ...options,
-    headers: {
-      Accept: 'application/json',
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-
-  const result = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(result.message || fallbackMessage);
-  }
-
-  return result;
-}
-
-function DistributorOverviewPage() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { t, preferences } = usePreferences();
-  const isEnglish = preferences.idioma === 'en-US';
-  const tx = useCallback((spanish, english) => (isEnglish ? english : spanish), [isEnglish]);
-
-  const pathname = location.pathname.replace(/\/+$/, '');
-
-  const section =
-    pathname === '/distribuidor/incidentes'
-      ? 'incidentes'
-      : pathname === '/distribuidor/onsite'
-        ? 'onsite'
-        : pathname === '/distribuidor/en-atencion'
-          ? 'en-atencion'
-          : pathname === '/distribuidor/turnos'
-            ? 'turnos'
-            : 'general';
-
-  const [engineers, setEngineers] = useState([]);
-  const [incidents, setIncidents] = useState([]);
-
-  const [loadingEngineers, setLoadingEngineers] = useState(true);
-  const [loadingIncidents, setLoadingIncidents] = useState(true);
-
-  const [tableSearch, setTableSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('TODOS');
-  const [priorityTab, setPriorityTab] = useState('TODOS');
-
-  const [selectedEngineer, setSelectedEngineer] = useState(location.state?.engineerId || '');
-  const [selectedIncidentToAssign, setSelectedIncidentToAssign] = useState('');
-  const [selectedIncidentForReview, setSelectedIncidentForReview] = useState(null);
-  const [message, setMessage] = useState(null);
-
-  const [openCreateModal, setOpenCreateModal] = useState(false);
-  const [incidentForm, setIncidentForm] = useState({ ...EMPTY_INCIDENT_FORM });
-  const [savingIncident, setSavingIncident] = useState(false);
-  const [formError, setFormError] = useState('');
-
-  const writeLock = useRef(false);
-  const assignmentFormRef = useRef(null);
-
-  const loadEngineers = useCallback(async (silent = false) => {
-    if (!silent) setLoadingEngineers(true);
-    try {
-      const result = await apiRequest('/ingenieros');
-      setEngineers(Array.isArray(result.data) ? result.data : []);
-    } catch {
-      if (!silent) setEngineers([]);
-    } finally {
-      if (!silent) setLoadingEngineers(false);
-    }
-  }, []);
-
-  const loadIncidents = useCallback(async (silent = false) => {
-    if (!silent) setLoadingIncidents(true);
-    try {
-      const result = await apiRequest('/incidentes');
-      setIncidents(Array.isArray(result.data) ? result.data : []);
-    } catch {
-      if (!silent) setIncidents([]);
-    } finally {
-      if (!silent) setLoadingIncidents(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadEngineers();
-    loadIncidents();
-  }, [loadEngineers, loadIncidents]);
-
-  // Refresco automático: estatus de ISM e incidentes cambian desde otros navegadores
-  usePolling(
-    useCallback(() => {
-      loadEngineers(true);
-      loadIncidents(true);
-    }, [loadEngineers, loadIncidents]),
-    8000,
+function PorAsignar({ incidentes, total, asignandoId, onAsignar, onVer }) {
+  const tx = useTx();
+  return (
+    <Box sx={panelSx}>
+      <Stack direction="row" sx={{ px: 2, pt: 1.5, pb: 1, justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <Titulo sub={tx('Por prioridad y tiempo abierto', 'By priority and time open')}>{tx('Por asignar', 'To assign')}</Titulo>
+        <Box sx={{ px: 1, py: 0.25, borderRadius: 999, bgcolor: total ? '#FDECEC' : C.track, color: total ? C.redText : C.muted, fontSize: '0.7rem', fontWeight: 700 }}>{total}</Box>
+      </Stack>
+      <Box sx={{ ...listaSx, px: 1.25, pb: 1.25, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+        {incidentes.map((i) => {
+          const urgente = ['P1', 'P2'].includes(i.prioridad) && i.minutosAbierto >= MIN_CRITICO_SIN_ASIGNAR;
+          return (
+            <Box key={i.id} sx={{ flexShrink: 0, borderLeft: `3px solid ${(PRIORIDAD[i.prioridad] || PRIORIDAD.P3).color}`, borderRadius: '6px', px: 1.1, py: 0.85, bgcolor: urgente ? '#FEF2F2' : C.soft }}>
+              <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+                <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', minWidth: 0 }}>
+                  <Box component="button" type="button" onClick={() => onVer(i)} title={tx('Ver detalle', 'View details')}
+                    sx={{ border: 0, p: 0, bgcolor: 'transparent', cursor: 'pointer', fontFamily: MONO, fontSize: '0.72rem', color: C.blue, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {i.folio}
+                  </Box>
+                  <ChipPrioridad prioridad={i.prioridad} />
+                </Stack>
+                <Typography noWrap sx={{ fontSize: '0.7rem', color: urgente ? C.red : C.secondary, fontWeight: 600, flexShrink: 0 }}>{minutosTexto(i.minutosAbierto)}</Typography>
+              </Stack>
+              <Typography noWrap title={i.resumen} sx={{ fontSize: '0.78rem', fontWeight: 600, color: C.text, mt: 0.35 }}>{i.resumen}</Typography>
+              <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center', mt: 0.35 }}>
+                <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted, minWidth: 0 }}>{ubicacionDe(i, tx)}</Typography>
+                <Button size="small" variant="contained" disableElevation disabled={asignandoId === i.id} onClick={(e) => onAsignar(e.currentTarget, i)} sx={{ ...btnAsignarSx, flexShrink: 0 }}>
+                  {asignandoId === i.id ? <CircularProgress size={12} color="inherit" /> : `${tx('Asignar', 'Assign')} ▾`}
+                </Button>
+              </Stack>
+            </Box>
+          );
+        })}
+        {incidentes.length === 0 && <Typography sx={vacioSx}>{tx('No hay incidentes por asignar.', 'No incidents to assign.')}</Typography>}
+      </Box>
+    </Box>
   );
+}
 
-  const availableEngineers = useMemo(
-    () => engineers.filter((eng) => normalizeText(eng.estatus) === 'mesa' || !eng.estatus),
-    [engineers],
-  );
+function IsmAhora({ ingenieros, onAsignar }) {
+  const tx = useTx();
+  const [segmento, setSegmento] = useState('todos');
+  const [plaza, setPlaza] = useState('');
+  const plazas = useMemo(() => [...new Set(ingenieros.map((r) => r.plaza).filter(Boolean))].sort(), [ingenieros]);
+  const visibles = ingenieros.filter((r) => SEGMENTOS.find((s) => s.clave === segmento).filtro(r) && (!plaza || r.plaza === plaza));
 
-  const inAttentionIncidents = useMemo(
-    () => incidents.filter((inc) => normalizeStatus(inc.estatus) === 'ENATENCION' || normalizeStatus(inc.estatus) === 'EN ATENCION'),
-    [incidents],
-  );
-
-  const pendingIncidents = useMemo(
-    () => incidents.filter((incident) => normalizeStatus(incident.estatus) === 'PENDIENTE'),
-    [incidents],
-  );
-
-  const staffStatusCounts = useMemo(() => {
-    const counts = { mesa: 0, campo: 0, comida: 0, proyecto: 0, sinReportar: 0, vacaciones: 0 };
-    engineers.forEach((engineer) => {
-      const status = normalizeStatus(engineer.estatus || 'MESA');
-      if (!status || ['MESA', 'ENMESA', 'DISPONIBLE'].includes(status)) counts.mesa += 1;
-      else if (['CAMPO', 'ENCAMPO'].includes(status)) counts.campo += 1;
-      else if (['COMIDA', 'ENCOMIDA'].includes(status)) counts.comida += 1;
-      else if (['PROYECTO', 'ENPROYECTO'].includes(status)) counts.proyecto += 1;
-      else if (status === 'VACACIONES') counts.vacaciones += 1;
-      else counts.sinReportar += 1;
-    });
-    return counts;
-  }, [engineers]);
-
-  const statusCards = [
-    { id: 'mesa', label: t('statusMesa'), value: loadingEngineers ? '—' : staffStatusCounts.mesa, color: '#1D6FB8', lightColor: '#EAF2FA', icon: <GroupsOutlined /> },
-    { id: 'campo', label: t('statusCampo'), value: loadingEngineers ? '—' : staffStatusCounts.campo, color: '#0E9F6E', lightColor: '#E9F9F1', icon: <LocationOnOutlined /> },
-    { id: 'comida', label: t('statusComida'), value: loadingEngineers ? '—' : staffStatusCounts.comida, color: '#D97706', lightColor: '#FDF3E3', icon: <RestaurantOutlined /> },
-    { id: 'proyecto', label: t('statusProyecto'), value: loadingEngineers ? '—' : staffStatusCounts.proyecto, color: '#6D5BB8', lightColor: '#EFEDFA', icon: <BusinessCenterOutlined /> },
-    { id: 'sin-reportar', label: t('statusSinReportar'), value: loadingEngineers ? '—' : staffStatusCounts.sinReportar, color: '#C0392B', lightColor: '#FDECEA', icon: <WarningAmberOutlined /> },
-    { id: 'vacaciones', label: t('statusVacaciones'), value: loadingEngineers ? '—' : staffStatusCounts.vacaciones, color: '#64748B', lightColor: '#EEF2F6', icon: <WbSunnyOutlined /> },
-  ];
-
-  const filteredIncidents = useMemo(() => {
-    const search = normalizeText(tableSearch);
-
-    return incidents.filter((incident) => {
-      const searchable = normalizeText(
-        [
-          incident.folio,
-          getIncidentSummary(incident),
-          getIncidentLocation(incident),
-          incident.ismMesa,
-          incident.compania,
-        ].join(' '),
-      );
-
-      const matchesSearch = !search || searchable.includes(search);
-
-      const matchesStatus =
-        statusFilter === 'TODOS' ||
-        normalizeStatus(incident.estatus) === normalizeStatus(statusFilter);
-
-      const matchesPriority =
-        section !== 'incidentes' ||
-        priorityTab === 'TODOS' ||
-        normalizePriority(incident.prioridad) === priorityTab;
-
-      return matchesSearch && matchesStatus && matchesPriority;
-    });
-  }, [incidents, tableSearch, statusFilter, priorityTab, section]);
-
-  const handleQuickAssign = async () => {
-    const engineerId = selectedEngineer || location.state?.engineerId || '';
-    if (!engineerId) {
-      setMessage({ severity: 'warning', text: tx('Selecciona un agente ISM/MESA disponible.', 'Select an available ISM/Desk agent.') });
-      return;
-    }
-    if (!selectedIncidentToAssign) {
-      setMessage({ severity: 'warning', text: tx('Selecciona un incidente pendiente para asignar.', 'Select a pending incident to assign.') });
-      return;
-    }
-
-    try {
-      const userStored = JSON.parse(localStorage.getItem('execon_usuario') || '{}');
-      await apiRequest(`/incidentes/${selectedIncidentToAssign}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          idIsmAsignado: engineerId,
-          estatus: 'EN ATENCION',
-          asignadoPor: userStored.id || null,
-        }),
-      }, tx('No se pudo asignar el onsite.', 'Could not assign the onsite.'));
-
-      setMessage({ severity: 'success', text: tx('Incidente asignado correctamente al agente.', 'Incident assigned successfully.') });
-      setSelectedIncidentToAssign('');
-      setSelectedEngineer('');
-      if (location.state?.engineerId) {
-        navigate(location.pathname, { replace: true, state: null });
-      }
-      loadIncidents();
-      loadEngineers();
-    } catch {
-      setMessage({ severity: 'error', text: tx('No se pudo asignar el onsite. Revisa los datos e inténtalo de nuevo.', 'The onsite could not be assigned. Check the details and try again.') });
-    }
-  };
-
-  const handleSaveIncident = async (event) => {
-    event.preventDefault();
-    if (writeLock.current) return;
-
-    const folio = incidentForm.folio.trim();
-    const resumen = incidentForm.resumen.trim();
-
-    if (!folio || !resumen) {
-      setFormError(tx('Folio y resumen son obligatorios.', 'Ticket and summary are required.'));
-      return;
-    }
-
-    writeLock.current = true;
-    setSavingIncident(true);
-    setFormError('');
-
-    try {
-      const userStored = JSON.parse(localStorage.getItem('execon_usuario') || '{}');
-      await apiRequest('/incidentes', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...incidentForm,
-          folio,
-          resumen,
-          asignadoPor: userStored?.id || null,
-        }),
-      }, tx('No fue posible guardar el incidente.', 'Could not save the incident.'));
-
-      setOpenCreateModal(false);
-      setIncidentForm({ ...EMPTY_INCIDENT_FORM });
-      setMessage({ severity: 'success', text: tx(`Incidente ${folio} registrado y asignado exitosamente.`, `Incident ${folio} created and assigned successfully.`) });
-      await Promise.all([loadIncidents(), loadEngineers()]);
-    } catch (error) {
-      setFormError(error.message || tx('Error al guardar el incidente.', 'Could not save the incident.'));
-    } finally {
-      writeLock.current = false;
-      setSavingIncident(false);
-    }
-  };
-
-  const reloadData = () => {
-    loadEngineers();
-    loadIncidents();
-  };
-
-  const isLoading = loadingEngineers || loadingIncidents;
+  const soloXl = { display: { lg: 'none', xl: 'table-cell' } };
+  const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: { xs: 0.9, xl: 1.1 }, py: 0.75, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
+  const td = { px: { xs: 0.9, xl: 1.1 }, py: 0.6, borderBottom: `1px solid ${C.track}`, verticalAlign: 'middle', whiteSpace: 'nowrap' };
 
   return (
-    <DistribuidorLayout>
-      <Box sx={{ width: '100%', minWidth: 0, pt: 0.25, pb: 2 }}>
-        {message && (
-          <Alert severity={message.severity} onClose={() => setMessage(null)} sx={{ mb: 2 }}>
-            {message.text}
-          </Alert>
-        )}
-
-        {section !== 'general' && (
-          <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={1}
-            sx={{ mb: 1.5, alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
-          >
-            <Box>
-              <Typography component="h1" sx={{ color: 'text.primary', fontSize: '1.05rem', fontWeight: 800 }}>
-                {section === 'onsite'
-                  ? tx('Asignación de onsite', 'Onsite assignment')
-                  : tx('Validación de incidentes', 'Incident review')}
-              </Typography>
-              <Typography sx={{ color: 'text.secondary', fontSize: '0.8rem' }}>
-                {section === 'onsite'
-                  ? tx('Revisa incidentes pendientes y asigna un agente disponible.', 'Review pending incidents and assign an available agent.')
-                  : tx('Consulta y valida la información de los incidentes registrados.', 'Review and validate logged incident details.')}
-              </Typography>
-            </Box>
-            <Button
-              startIcon={<ArrowBackOutlined />}
-              onClick={() => navigate('/distribuidor')}
-              sx={{ alignSelf: { xs: 'flex-start', sm: 'center' }, fontWeight: 700 }}
-            >
-              {tx('Vista General', 'Overview')}
-            </Button>
-          </Stack>
-        )}
-
-        <StatusSummaryCards cards={statusCards} />
-
-        {section === 'general' && (
-          <Paper sx={{ ...panelSx, p: 1.75, mb: 1.5 }}>
-            <Typography sx={{ fontSize: '0.95rem', fontWeight: 800, color: '#173B66', mb: 0.5 }}>
-              {tx('Acciones rápidas de distribución', 'Quick Distribution Actions')}
-            </Typography>
-            <Typography sx={{ color: '#64748B', fontSize: '0.82rem', mb: 1.5 }}>
-              {tx('Valida incidentes, consulta onsites pendientes o registra uno nuevo.', 'Review incidents, check pending onsites, or create a new incident.')}
-            </Typography>
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-              <Button
-                variant="contained"
-                startIcon={<SendOutlined />}
-                onClick={() => navigate('/distribuidor/onsite')}
-                sx={{ bgcolor: '#003359', fontWeight: 800, textTransform: 'none', '&:hover': { bgcolor: '#002642' } }}
-              >
-                {tx('Ver onsites para asignar', 'View onsites to assign')}
-              </Button>
-              <Button
-                variant="outlined"
-                startIcon={<AssignmentOutlined />}
-                onClick={() => navigate('/distribuidor/incidentes')}
-                sx={{ borderColor: '#003359', color: '#003359', fontWeight: 800, textTransform: 'none' }}
-              >
-                {tx('Validar incidentes', 'Review incidents')}
-              </Button>
-              <Button
-                variant="outlined"
-                startIcon={<AddOutlined />}
-                onClick={() => setOpenCreateModal(true)}
-                sx={{ borderColor: '#D9E2EC', color: '#173B66', fontWeight: 800, textTransform: 'none' }}
-              >
-                {tx('Nuevo incidente', 'New incident')}
-              </Button>
-              <Button
-                variant="text"
-                startIcon={<RefreshOutlined />}
-                onClick={reloadData}
-                disabled={isLoading}
-                sx={{ color: '#173B66', fontWeight: 800, textTransform: 'none' }}
-              >
-                {isLoading ? tx('Actualizando...', 'Refreshing...') : tx('Actualizar', 'Refresh')}
-              </Button>
-            </Stack>
-          </Paper>
-        )}
-
-        {/* 1. SECCIÓN VISTA GENERAL */}
-        {section === 'general' && (
-          <>
-            {/* CONTROL DE DISPONIBILIDAD Y HORARIOS */}
-            <Paper sx={{ ...panelSx, p: 1.75, mb: 1.5 }}>
-              <Typography sx={{ color: '#173B66', fontSize: '0.95rem', fontWeight: 800, mb: 1 }}>
-                {tx('Turnos y disponibilidad', 'Shifts & Availability')}
-              </Typography>
-              <Box sx={{ overflowX: 'auto' }}>
-                <Box
-                  component="table"
-                  sx={{
-                    width: '100%',
-                    minWidth: 780,
-                    borderCollapse: 'collapse',
-                    '& th': {
-                      py: 0.9,
-                      px: 1.25,
-                      textAlign: 'left',
-                      bgcolor: '#F8FAFC',
-                      color: '#64748B',
-                      fontSize: '0.78rem',
-                      fontWeight: 800,
-                      borderBottom: '1px solid #E7EDF4',
-                    },
-                    '& td': {
-                      py: 0.85,
-                      px: 1.25,
-                      color: '#334155',
-                      fontSize: '0.84rem',
-                      borderBottom: '1px solid #EEF2F6',
-                    },
-                  }}
-                >
-                  <thead>
-                    <tr>
-                      <th>{tx('Agente ISM/MESA', 'ISM/Desk agent')}</th>
-                      <th>{tx('Estatus actual', 'Current status')}</th>
-                      <th>{tx('Horario / Turno', 'Schedule / Shift')}</th>
-                      <th>{tx('Correo', 'Email')}</th>
-                      <th>{tx('Acción directa', 'Quick action')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {engineers.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} style={{ textAlign: 'center', padding: '24px', color: '#94A3B8' }}>
-                          {tx('No hay agentes registrados en la base de datos.', 'No agents are registered.')}
-                        </td>
-                      </tr>
-                    ) : (
-                      engineers.map((eng) => {
-                        const isAvailable = normalizeText(eng.estatus) === 'mesa' || !eng.estatus;
-                        const shiftSchedule = getShiftSchedule(eng, isEnglish);
-                        return (
-                          <tr key={eng.id}>
-                            <td style={{ fontWeight: 700, color: '#173B66' }}>{eng.nombre}</td>
-                            <td>
-                              <Chip
-                                size="small"
-                                label={getEngineerStatus(eng, isEnglish)}
-                                sx={{
-                                  bgcolor: isAvailable ? '#ECFDF3' : '#F1F5F9',
-                                  color: isAvailable ? '#168A4A' : '#64748B',
-                                  fontWeight: 800,
-                                }}
-                              />
-                            </td>
-                            <td>
-                              <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                                <ScheduleOutlined sx={{ fontSize: 16, color: '#64748B' }} />
-                                <Typography sx={{ fontSize: '0.8rem', color: '#475569', fontWeight: 600 }}>
-                                  {shiftSchedule}
-                                </Typography>
-                              </Stack>
-                            </td>
-                            <td>{eng.correo || tx('Sin correo', 'No email')}</td>
-                            <td>
-                              <Button
-                                size="small"
-                                variant="text"
-                                disabled={!isAvailable}
-                                onClick={() => {
-                                  navigate('/distribuidor/onsite', { state: { engineerId: eng.id } });
-                                }}
-                                sx={{ textTransform: 'none', fontWeight: 800, color: '#003359' }}
-                              >
-                                {tx('Asignar onsite', 'Assign onsite')}
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
+    <Box sx={panelSx}>
+      <Stack direction="row" useFlexGap sx={{ alignItems: 'center', px: 2, pt: 1.5, pb: 1, flexWrap: 'wrap', gap: 1 }}>
+        <Titulo sub={tx('Libres primero', 'Free first')}>{tx('ISM/MESA ahora', 'ISM/Desk now')}</Titulo>
+        <Box sx={{ flex: 1 }} />
+        <Stack direction="row" sx={{ bgcolor: '#F1F4F8', borderRadius: 2, p: 0.4 }}>
+          {SEGMENTOS.map((s) => {
+            const activo = segmento === s.clave;
+            return (
+              <Box key={s.clave} component="button" type="button" onClick={() => setSegmento(s.clave)}
+                sx={{ border: 0, cursor: 'pointer', font: 'inherit', px: 1, height: 26, borderRadius: 1.5, whiteSpace: 'nowrap', fontSize: '0.74rem', fontWeight: 600, bgcolor: activo ? '#FFFFFF' : 'transparent', color: activo ? C.navy : C.muted, boxShadow: activo ? '0 1px 2px rgba(15,23,42,.12)' : 'none' }}>
+                {tx(s.es, s.en)} {ingenieros.filter(s.filtro).length}
+              </Box>
+            );
+          })}
+        </Stack>
+        <Select size="small" value={plaza} displayEmpty onChange={(e) => setPlaza(e.target.value)} sx={{ height: 30, fontSize: '0.76rem', bgcolor: '#FFFFFF', maxWidth: 150, '& .MuiSelect-select': { py: 0.5 } }}>
+          <MenuItem value="">{tx('Plaza: todas', 'Branch: all')}</MenuItem>
+          {/* Se conserva la plaza elegida aunque un refresco la quite de la lista */}
+          {(plaza && !plazas.includes(plaza) ? [plaza, ...plazas] : plazas).map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>)}
+        </Select>
+      </Stack>
+      <Box sx={listaSx}>
+        <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              <Box component="th" sx={th}>ISM/MESA</Box>
+              <Box component="th" sx={th}>{tx('Estado', 'Status')}</Box>
+              <Box component="th" sx={th}>{tx('Incidente', 'Incident')}</Box>
+              <Box component="th" sx={th} title={tx('Tiempo en el estado actual', 'Time in current status')}>{tx('Tiempo', 'Time')}</Box>
+              <Box component="th" sx={{ ...th, ...soloXl }}>{tx('Turno', 'Shift')}</Box>
+              <Box component="th" sx={{ ...th, ...soloXl }} title={tx('Incidentes del día: en atención y cerrados hoy', 'Incidents today: in progress and closed')}>{tx('Hoy', 'Today')}</Box>
+              <Box component="th" sx={th} />
+            </tr>
+          </thead>
+          <tbody>
+            {visibles.map((r) => (
+              <tr key={r.id}>
+                <Box component="td" sx={{ ...td, maxWidth: { xs: 185, xl: 210 } }}>
+                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
+                    <Avatar nombre={r.nombre} color={AVATAR_COLORES[r.id % AVATAR_COLORES.length]} size={26} />
+                    <Box sx={{ minWidth: 0 }}>
+                      <Typography noWrap title={r.nombre} sx={{ fontSize: '0.79rem', fontWeight: 600, lineHeight: 1.25 }}>{r.nombre}</Typography>
+                      {r.plaza && <Typography noWrap sx={{ fontSize: '0.67rem', color: C.muted, lineHeight: 1.25 }}>{r.plaza}</Typography>}
+                    </Box>
+                  </Stack>
                 </Box>
-              </Box>
-            </Paper>
-
-            {/* INCIDENTES EN ATENCIÓN */}
-            <Paper sx={{ ...panelSx, p: 1.75, mb: 1.5 }}>
-              <Typography sx={{ color: '#173B66', fontSize: '0.95rem', fontWeight: 800, mb: 1 }}>
-                {tx('Incidentes en atención', 'Incidents in progress')}
-              </Typography>
-              <Box sx={{ overflowX: 'auto' }}>
-                <Box
-                  component="table"
-                  sx={{
-                    width: '100%',
-                    minWidth: 850,
-                    borderCollapse: 'collapse',
-                    '& th': {
-                      py: 0.9,
-                      px: 1.25,
-                      textAlign: 'left',
-                      bgcolor: '#F8FAFC',
-                      color: '#64748B',
-                      fontSize: '0.78rem',
-                      fontWeight: 800,
-                      borderBottom: '1px solid #E7EDF4',
-                    },
-                    '& td': {
-                      py: 0.85,
-                      px: 1.25,
-                      color: '#334155',
-                      fontSize: '0.84rem',
-                      borderBottom: '1px solid #EEF2F6',
-                    },
-                  }}
-                >
-                  <thead>
-                    <tr>
-                      <th>{tx('Folio', 'Ticket')}</th>
-                      <th>{tx('Cliente / Compañía', 'Customer / Company')}</th>
-                      <th>{tx('Plaza / Ubicación', 'Branch / Location')}</th>
-                      <th>{tx('Resumen del servicio', 'Service summary')}</th>
-                      <th>{tx('ISM/MESA asignado', 'Assigned ISM/Desk')}</th>
-                      <th>{tx('Atendido por', 'Handled by')}</th>
-                      <th>{tx('Estatus', 'Status')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {inAttentionIncidents.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#94A3B8' }}>
-                          {tx('No hay incidentes en atención actualmente.', 'There are no incidents in progress.')}
-                        </td>
-                      </tr>
-                    ) : (
-                      inAttentionIncidents.map((inc) => (
-                        <tr key={inc.id ?? inc.folio}>
-                          <td style={{ fontWeight: 800, color: '#173B66' }}>{inc.folio}</td>
-                          <td style={{ fontWeight: 600 }}>{inc.compania || '—'}</td>
-                          <td>{getIncidentLocation(inc)}</td>
-                          <td>{getIncidentSummary(inc)}</td>
-                          <td style={{ fontWeight: 700, color: '#003359' }}>{inc.ismMesa || tx('Sin asignar', 'Unassigned')}</td>
-                          <td>{inc.asignadoPorNombre || inc.atendidoPor || tx('Supervisor / Distribuidor', 'Supervisor / Distributor')}</td>
-                          <td>
-                            <Chip
-                              size="small"
-                              label={tx('En atención', 'In progress')}
-                              sx={{ bgcolor: '#ECFDF3', color: '#168A4A', fontWeight: 800 }}
-                            />
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </Box>
-              </Box>
-            </Paper>
-
-          </>
-        )}
-
-        {/* 2. SECCIÓN INCIDENTES LOGGEADOS */}
-        {section === 'incidentes' && (
-          <Paper sx={{ ...panelSx, p: 1.75 }}>
-            <Tabs
-              value={priorityTab}
-              onChange={(_, value) => setPriorityTab(value)}
-              variant="scrollable"
-              scrollButtons="auto"
-              sx={{ mb: 2, borderBottom: '1px solid #E7EDF4', '& .MuiTabs-indicator': { bgcolor: '#003359' } }}
-            >
-              <Tab value="TODOS" label={tx('Todos', 'All')} sx={{ textTransform: 'none', fontWeight: 800 }} />
-              {['P1', 'P2', 'P3', 'P4', 'P5'].map((p) => (
-                <Tab key={p} value={p} label={p} sx={{ fontWeight: 800 }} />
-              ))}
-            </Tabs>
-
-            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
-              <TextField
-                value={tableSearch}
-                onChange={(e) => setTableSearch(e.target.value)}
-                placeholder={t('distLoggedSearch')}
-                size="small"
-                fullWidth
-                slotProps={{
-                  input: {
-                    endAdornment: (
-                      <InputAdornment position="end">
-                        <SearchOutlined sx={{ color: '#94A3B8' }} />
-                      </InputAdornment>
-                    ),
-                  },
-                }}
-              />
-              <FormControl size="small" sx={{ minWidth: 180 }}>
-                <InputLabel id="status-filter-label">{tx('Estatus', 'Status')}</InputLabel>
-                <Select
-                  labelId="status-filter-label"
-                  label={tx('Estatus', 'Status')}
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                >
-                  <MenuItem value="TODOS">{tx('Todos los estatus', 'All statuses')}</MenuItem>
-                  <MenuItem value="PENDIENTE">{tx('Pendientes', 'Pending')}</MenuItem>
-                  <MenuItem value="EN ATENCION">{tx('En atención', 'In progress')}</MenuItem>
-                  <MenuItem value="FINALIZADO">{tx('Finalizados', 'Completed')}</MenuItem>
-                </Select>
-              </FormControl>
-            </Stack>
-
-            <Box sx={{ overflowX: 'auto' }}>
-              <Box
-                component="table"
-                sx={{
-                  width: '100%',
-                  minWidth: 850,
-                  borderCollapse: 'collapse',
-                  '& th': {
-                    py: 1.25,
-                    px: 1.5,
-                    textAlign: 'left',
-                    bgcolor: '#F8FAFC',
-                    color: '#64748B',
-                    fontSize: '0.78rem',
-                    fontWeight: 800,
-                    textTransform: 'uppercase',
-                    borderBottom: '1px solid #E7EDF4',
-                  },
-                  '& td': {
-                    py: 1.2,
-                    px: 1.5,
-                    color: '#334155',
-                    fontSize: '0.84rem',
-                    borderBottom: '1px solid #EEF2F6',
-                  },
-                }}
-              >
-                <thead>
-                  <tr>
-                    <th>{tx('Fecha', 'Date')}</th>
-                    <th>{tx('Folio', 'Ticket')}</th>
-                    <th>{tx('Prioridad', 'Priority')}</th>
-                    <th>{tx('Incidente / Resumen', 'Incident / Summary')}</th>
-                    <th>{tx('Plaza / Ubicación', 'Branch / Location')}</th>
-                    <th>{tx('ISM/MESA asignado', 'Assigned ISM/Desk')}</th>
-                    <th>{tx('Estatus', 'Status')}</th>
-                    <th>{tx('Acción', 'Action')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredIncidents.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} style={{ textAlign: 'center', padding: '36px' }}>
-                        <AssignmentOutlined sx={{ fontSize: 40, color: '#CBD5E1', mb: 1 }} />
-                        <Typography sx={{ fontWeight: 800, color: '#475569' }}>
-                          {tx('No hay incidentes para esta categoría.', 'No incidents match this category.')}
-                        </Typography>
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredIncidents.map((inc) => {
-                      const st = getStatusStyle(inc.estatus, isEnglish);
-                      return (
-                        <tr key={inc.id ?? inc.folio}>
-                          <td>{inc.fecha || '—'}</td>
-                          <td style={{ fontWeight: 800, color: '#173B66' }}>{inc.folio}</td>
-                          <td>
-                            <Chip size="small" label={normalizePriority(inc.prioridad)} sx={{ fontWeight: 800, bgcolor: '#F1F5F9' }} />
-                          </td>
-                          <td>{getIncidentSummary(inc)}</td>
-                          <td>{getIncidentLocation(inc)}</td>
-                          <td>{inc.ismMesa || tx('Sin asignar', 'Unassigned')}</td>
-                          <td>
-                            <Chip size="small" label={st.label} sx={{ bgcolor: st.background, color: st.color, fontWeight: 800 }} />
-                          </td>
-                          <td>
-                            <Button
-                              size="small"
-                              variant="text"
-                              onClick={() => setSelectedIncidentForReview(inc)}
-                              sx={{ fontWeight: 800, textTransform: 'none' }}
-                            >
-                              {tx('Validar', 'Review')}
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </Box>
-            </Box>
-          </Paper>
-        )}
-
-        {/* 3. SECCIÓN ASIGNACIÓN DE ONSITE */}
-        {section === 'onsite' && (
-          <Box>
-            <Paper ref={assignmentFormRef} sx={{ ...panelSx, p: 1.5, mb: 1.5 }}>
-              <Typography sx={{ mb: 1.25, color: '#173B66', fontSize: '0.92rem', fontWeight: 800 }}>
-                {tx('Asignar incidente pendiente', 'Assign a pending incident')}
-              </Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' }, gap: 1.25, alignItems: 'center' }}>
-                <FormControl size="small" fullWidth>
-                  <InputLabel id="assign-eng-select">{tx('ISM disponible', 'Available ISM')}</InputLabel>
-                  <Select
-                    labelId="assign-eng-select"
-                    label={tx('ISM disponible', 'Available ISM')}
-                    value={selectedEngineer || location.state?.engineerId || ''}
-                    onChange={(e) => {
-                      setSelectedEngineer(e.target.value);
-                      if (location.state?.engineerId) {
-                        navigate(location.pathname, { replace: true, state: null });
-                      }
-                    }}
-                    sx={{ height: 40 }}
-                  >
-                    <MenuItem value="">{tx('Selecciona un técnico disponible', 'Select an available technician')}</MenuItem>
-                    {availableEngineers.map((eng) => (
-                      <MenuItem key={eng.id} value={eng.id}>
-                        {eng.nombre} ({tx('En mesa', 'At desk')})
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-
-                <FormControl size="small" fullWidth>
-                  <InputLabel id="assign-inc-select">{tx('Incidente pendiente', 'Pending incident')}</InputLabel>
-                  <Select
-                    labelId="assign-inc-select"
-                    label={tx('Incidente pendiente', 'Pending incident')}
-                    value={selectedIncidentToAssign}
-                    onChange={(e) => setSelectedIncidentToAssign(e.target.value)}
-                    sx={{ height: 40 }}
-                  >
-                    <MenuItem value="">{tx('Selecciona un incidente pendiente', 'Select a pending incident')}</MenuItem>
-                    {pendingIncidents.map((inc) => (
-                        <MenuItem key={inc.id} value={inc.id}>
-                          {inc.folio} - {getIncidentSummary(inc).slice(0, 35)}...
-                        </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-
-                <Button
-                  variant="contained"
-                  startIcon={<SendOutlined />}
-                  onClick={handleQuickAssign}
-                  sx={{ height: 40, bgcolor: '#003359', textTransform: 'none', fontWeight: 800, px: 2.5, whiteSpace: 'nowrap', '&:hover': { bgcolor: '#002642' } }}
-                >
-                  {tx('Asignar onsite', 'Assign onsite')}
-                </Button>
-              </Box>
-            </Paper>
-
-            <Paper sx={{ ...panelSx, p: 1.75 }}>
-              <Typography sx={{ color: '#173B66', fontSize: '0.92rem', fontWeight: 800, mb: 1 }}>
-                {tx('Onsites pendientes por asignar', 'Pending onsites to assign')} ({pendingIncidents.length})
-              </Typography>
-              <Box sx={{ overflowX: 'auto' }}>
-                <Box
-                  component="table"
-                  sx={{
-                    width: '100%',
-                    minWidth: 760,
-                    borderCollapse: 'collapse',
-                    '& th': { py: 0.9, px: 1.25, textAlign: 'left', bgcolor: '#F8FAFC', color: '#64748B', fontSize: '0.76rem', fontWeight: 800, borderBottom: '1px solid #E7EDF4' },
-                    '& td': { py: 0.85, px: 1.25, color: '#334155', fontSize: '0.82rem', borderBottom: '1px solid #EEF2F6' },
-                  }}
-                >
-                  <thead>
-                    <tr>
-                      <th>{tx('Folio', 'Ticket')}</th>
-                      <th>{tx('Cliente / Compañía', 'Customer / Company')}</th>
-                      <th>{tx('Ubicación', 'Location')}</th>
-                      <th>{tx('Resumen', 'Summary')}</th>
-                      <th>{tx('Prioridad', 'Priority')}</th>
-                      <th>{tx('Acción', 'Action')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pendingIncidents.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} style={{ textAlign: 'center', padding: '28px', color: '#94A3B8' }}>
-                          {tx('No hay onsites pendientes por asignar.', 'There are no pending onsites to assign.')}
-                        </td>
-                      </tr>
-                    ) : pendingIncidents.map((incident) => (
-                      <tr key={incident.id}>
-                        <td style={{ fontWeight: 800, color: '#173B66' }}>{incident.folio}</td>
-                        <td>{incident.compania || incident.clienteNombre || '—'}</td>
-                        <td>{getIncidentLocation(incident) || '—'}</td>
-                        <td>{getIncidentSummary(incident)}</td>
-                        <td>
-                          <Chip size="small" label={normalizePriority(incident.prioridad)} sx={{ bgcolor: '#F1F5F9', color: '#475569', fontWeight: 800 }} />
-                        </td>
-                        <td>
-                          <Button
-                            size="small"
-                            onClick={() => {
-                              setSelectedIncidentToAssign(incident.id);
-                              assignmentFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                            }}
-                            sx={{ textTransform: 'none', fontWeight: 800 }}
-                          >
-                            {tx('Seleccionar', 'Select')}
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </Box>
-              </Box>
-            </Paper>
-          </Box>
-        )}
-
-        {/* 4. SECCIÓN DEDICADA: INCIDENTES EN ATENCIÓN */}
-        {section === 'en-atencion' && (
-          <Paper sx={{ ...panelSx, p: 2.5 }}>
-            <Box sx={{ overflowX: 'auto' }}>
-              <Box
-                component="table"
-                sx={{
-                  width: '100%',
-                  minWidth: 850,
-                  borderCollapse: 'collapse',
-                  '& th': {
-                    py: 1.25,
-                    px: 1.5,
-                    textAlign: 'left',
-                    bgcolor: '#F8FAFC',
-                    color: '#64748B',
-                    fontSize: '0.78rem',
-                    fontWeight: 800,
-                    borderBottom: '1px solid #E7EDF4',
-                  },
-                  '& td': {
-                    py: 1.2,
-                    px: 1.5,
-                    color: '#334155',
-                    fontSize: '0.84rem',
-                    borderBottom: '1px solid #EEF2F6',
-                  },
-                }}
-              >
-                <thead>
-                  <tr>
-                    <th>{tx('Folio', 'Ticket')}</th>
-                    <th>{tx('Cliente / Compañía', 'Customer / Company')}</th>
-                    <th>{tx('Plaza / Ubicación', 'Branch / Location')}</th>
-                    <th>{tx('Resumen del servicio', 'Service summary')}</th>
-                    <th>{tx('ISM/MESA asignado', 'Assigned ISM/Desk')}</th>
-                    <th>{tx('Atendido por', 'Handled by')}</th>
-                    <th>{tx('Estatus', 'Status')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {inAttentionIncidents.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: '#94A3B8' }}>
-                        {tx('No hay incidentes en atención activa en este momento.', 'There are no active incidents right now.')}
-                      </td>
-                    </tr>
-                  ) : (
-                    inAttentionIncidents.map((inc) => (
-                      <tr key={inc.id ?? inc.folio}>
-                        <td style={{ fontWeight: 800, color: '#173B66' }}>{inc.folio}</td>
-                        <td style={{ fontWeight: 600 }}>{inc.compania || '—'}</td>
-                        <td>{getIncidentLocation(inc)}</td>
-                        <td>{getIncidentSummary(inc)}</td>
-                        <td style={{ fontWeight: 700, color: '#003359' }}>{inc.ismMesa || tx('Sin asignar', 'Unassigned')}</td>
-                        <td>{inc.asignadoPorNombre || inc.atendidoPor || tx('Supervisor / Distribuidor', 'Supervisor / Distributor')}</td>
-                        <td>
-                          <Chip
-                            size="small"
-                            label={tx('En atención', 'In progress')}
-                            sx={{ bgcolor: '#ECFDF3', color: '#168A4A', fontWeight: 800 }}
-                          />
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </Box>
-            </Box>
-          </Paper>
-        )}
-
-        {/* 5. SECCIÓN DEDICADA: TURNOS Y HORARIOS */}
-        {section === 'turnos' && (
-          <Paper sx={{ ...panelSx, p: 2.5 }}>
-            <Box sx={{ overflowX: 'auto' }}>
-              <Box
-                component="table"
-                sx={{
-                  width: '100%',
-                  minWidth: 800,
-                  borderCollapse: 'collapse',
-                  '& th': {
-                    py: 1.25,
-                    px: 1.5,
-                    textAlign: 'left',
-                    bgcolor: '#F8FAFC',
-                    color: '#64748B',
-                    fontSize: '0.78rem',
-                    fontWeight: 800,
-                    borderBottom: '1px solid #E7EDF4',
-                  },
-                  '& td': {
-                    py: 1.2,
-                    px: 1.5,
-                    color: '#334155',
-                    fontSize: '0.84rem',
-                    borderBottom: '1px solid #EEF2F6',
-                  },
-                }}
-              >
-                <thead>
-                  <tr>
-                    <th>{tx('Agente ISM/MESA', 'ISM/Desk agent')}</th>
-                    <th>{tx('Estatus actual', 'Current status')}</th>
-                    <th>{tx('Horario / Turno', 'Schedule / Shift')}</th>
-                    <th>{tx('Correo', 'Email')}</th>
-                    <th>{tx('Acción', 'Action')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {engineers.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} style={{ textAlign: 'center', padding: '36px', color: '#94A3B8' }}>
-                        {tx('No hay agentes registrados en la base de datos.', 'No agents are registered.')}
-                      </td>
-                    </tr>
-                  ) : (
-                    engineers.map((eng) => {
-                      const isAvailable = normalizeText(eng.estatus) === 'mesa' || !eng.estatus;
-                      const shiftSchedule = getShiftSchedule(eng, isEnglish);
-                      return (
-                        <tr key={eng.id}>
-                          <td style={{ fontWeight: 700, color: '#173B66' }}>{eng.nombre}</td>
-                          <td>
-                            <Chip
-                              size="small"
-                              label={getEngineerStatus(eng, isEnglish)}
-                              sx={{
-                                bgcolor: isAvailable ? '#ECFDF3' : '#F1F5F9',
-                                color: isAvailable ? '#168A4A' : '#64748B',
-                                fontWeight: 800,
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                              <ScheduleOutlined sx={{ fontSize: 16, color: '#64748B' }} />
-                              <Typography sx={{ fontSize: '0.82rem', color: '#475569', fontWeight: 600 }}>
-                                {shiftSchedule}
-                              </Typography>
-                            </Stack>
-                          </td>
-                          <td>{eng.correo || tx('Sin correo', 'No email')}</td>
-                          <td>
-                            <Button
-                              size="small"
-                              variant="contained"
-                              disabled={!isAvailable}
-                              onClick={() => {
-                                navigate('/distribuidor/onsite', { state: { engineerId: eng.id } });
-                              }}
-                              sx={{ textTransform: 'none', fontWeight: 800, bgcolor: '#003359' }}
-                            >
-                              {tx('Asignar onsite', 'Assign onsite')}
-                            </Button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </Box>
-            </Box>
-          </Paper>
-        )}
-
-        {selectedIncidentForReview && (
-          <Dialog
-            open={Boolean(selectedIncidentForReview)}
-            onClose={() => setSelectedIncidentForReview(null)}
-            maxWidth="md"
-            fullWidth
-          >
-            <DialogTitle sx={{ color: '#173B66', fontWeight: 800 }}>
-              {tx('Validar incidente', 'Review incident')} · {selectedIncidentForReview.folio}
-            </DialogTitle>
-            <DialogContent dividers>
-              <Stack spacing={1.5}>
-                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 1.25 }}>
-                  {[
-                    [tx('Cliente / Compañía', 'Customer / Company'), selectedIncidentForReview.compania || selectedIncidentForReview.clienteNombre || '—'],
-                    [tx('Plaza / Ubicación', 'Branch / Location'), getIncidentLocation(selectedIncidentForReview) || '—'],
-                    [tx('ISM/MESA asignado', 'Assigned ISM/Desk'), selectedIncidentForReview.ismMesa || tx('Sin asignar', 'Unassigned')],
-                    [tx('Prioridad', 'Priority'), normalizePriority(selectedIncidentForReview.prioridad)],
-                  ].map(([label, value]) => (
-                    <Paper key={label} sx={{ ...panelSx, p: 1.25, boxShadow: 'none' }}>
-                      <Typography sx={{ color: '#64748B', fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase' }}>
-                        {label}
-                      </Typography>
-                      <Typography sx={{ mt: 0.3, color: 'text.primary', fontSize: '0.86rem', fontWeight: 700 }}>
-                        {value}
-                      </Typography>
-                    </Paper>
-                  ))}
-                </Box>
-                <Box>
-                  <Typography sx={{ mb: 0.5, color: '#64748B', fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase' }}>
-                    {tx('Estatus', 'Status')}
+                <Box component="td" sx={td}><ChipEstatusIsm estatus={r.estatus} /></Box>
+                <Box component="td" sx={{ ...td, width: '100%', maxWidth: 0 }}>
+                  <Typography noWrap title={r.incidenteFolio ? `${r.incidenteFolio} · ${r.incidenteResumen}` : ''} sx={{ fontSize: '0.75rem', color: r.incidenteFolio ? C.secondary : C.faint }}>
+                    {r.incidenteFolio ? <><Box component="span" sx={{ fontFamily: MONO, fontWeight: 700, color: C.blue }}>{r.incidenteFolio}</Box> · {r.incidenteResumen}</> : '—'}
                   </Typography>
-                  <Chip
-                    size="small"
-                    label={getStatusStyle(selectedIncidentForReview.estatus, isEnglish).label}
-                    sx={{
-                      bgcolor: getStatusStyle(selectedIncidentForReview.estatus).background,
-                      color: getStatusStyle(selectedIncidentForReview.estatus).color,
-                      fontWeight: 800,
-                    }}
-                  />
                 </Box>
-                <Box>
-                  <Typography sx={{ mb: 0.5, color: '#64748B', fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase' }}>
-                    {tx('Resumen', 'Summary')}
-                  </Typography>
-                  <Paper sx={{ ...panelSx, p: 1.25, boxShadow: 'none' }}>
-                    {getIncidentSummary(selectedIncidentForReview) || '—'}
-                  </Paper>
+                <Box component="td" sx={td}>
+                  <Typography sx={{ fontSize: '0.75rem' }}>{['sin_reportar', 'vacaciones', 'terminada'].includes(r.estatus) ? '—' : minutosTexto(r.minutosEnEstatus)}</Typography>
                 </Box>
-                <Box>
-                  <Typography sx={{ mb: 0.5, color: '#64748B', fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase' }}>
-                    {tx('Descripción', 'Description')}
-                  </Typography>
-                  <Paper sx={{ ...panelSx, p: 1.25, boxShadow: 'none', whiteSpace: 'pre-wrap' }}>
-                    {selectedIncidentForReview.descripcion || tx('Sin descripción adicional.', 'No additional description.')}
-                  </Paper>
+                <Box component="td" sx={{ ...td, ...soloXl }}>
+                  <Typography title={r.turno || ''} sx={{ fontSize: '0.75rem', color: r.turno ? C.secondary : C.faint }}>{r.turno ? `${r.turnoInicio}–${r.turnoFin}` : '—'}</Typography>
                 </Box>
-              </Stack>
-            </DialogContent>
-            <DialogActions sx={{ p: 1.5 }}>
-              <Button onClick={() => setSelectedIncidentForReview(null)}>
-                {tx('Cerrar', 'Close')}
-              </Button>
-            </DialogActions>
-          </Dialog>
+                <Box component="td" sx={{ ...td, ...soloXl }}><Typography sx={{ fontSize: '0.78rem', fontWeight: 600 }}>{r.incidentesHoy}</Typography></Box>
+                <Box component="td" sx={{ ...td, textAlign: 'right' }}>
+                  {r.libre && (
+                    <Button size="small" variant="contained" disableElevation onClick={(e) => onAsignar(e.currentTarget, r)} sx={btnAsignarSx}>{tx('Asignar', 'Assign')}</Button>
+                  )}
+                </Box>
+              </tr>
+            ))}
+          </tbody>
+        </Box>
+        {visibles.length === 0 && (
+          <Typography sx={vacioSx}>
+            {ingenieros.length ? tx('Ningún ISM/MESA coincide con el filtro.', 'No ISM/Desk matches the filter.') : tx('No hay ISM/MESA activos.', 'No active ISM/Desk.')}
+          </Typography>
         )}
-
-        {/* MODAL CREAR INCIDENTE */}
-        <Dialog open={openCreateModal} onClose={() => setOpenCreateModal(false)} maxWidth="md" fullWidth>
-          <DialogTitle sx={{ fontWeight: 800, color: '#173B66' }}>{tx('Registrar incidente Onsite', 'Log onsite incident')}</DialogTitle>
-          <Box component="form" onSubmit={handleSaveIncident}>
-            <DialogContent dividers>
-              <Stack spacing={2}>
-                {formError && <Alert severity="error">{formError}</Alert>}
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <TextField
-                    label={tx('Folio / Ticket', 'Ticket ID')}
-                    value={incidentForm.folio}
-                    onChange={(e) => setIncidentForm({ ...incidentForm, folio: e.target.value })}
-                    required
-                    fullWidth
-                    size="small"
-                  />
-                  <TextField
-                    label={tx('Compañía / Cliente', 'Company / Customer')}
-                    value={incidentForm.compania}
-                    onChange={(e) => setIncidentForm({ ...incidentForm, compania: e.target.value })}
-                    fullWidth
-                    size="small"
-                  />
-                </Stack>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <TextField
-                    label={tx('Plaza / Municipio', 'Branch / Municipality')}
-                    placeholder={tx('Ej. Monterrey / San Pedro', 'e.g. Monterrey / San Pedro')}
-                    value={incidentForm.plaza}
-                    onChange={(e) => setIncidentForm({ ...incidentForm, plaza: e.target.value })}
-                    fullWidth
-                    size="small"
-                  />
-                  <TextField
-                    label={tx('Sitio / Ubicación', 'Site / Location')}
-                    placeholder={tx('Ej. CEDIS Principal', 'e.g. Main distribution center')}
-                    value={incidentForm.nombreSitio}
-                    onChange={(e) => setIncidentForm({ ...incidentForm, nombreSitio: e.target.value })}
-                    fullWidth
-                    size="small"
-                  />
-                </Stack>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-                  <FormControl fullWidth size="small">
-                    <InputLabel id="form-eng-label">{tx('Asignar a ISM/MESA', 'Assign to ISM/Desk')}</InputLabel>
-                    <Select
-                      labelId="form-eng-label"
-                      label={tx('Asignar a ISM/MESA', 'Assign to ISM/Desk')}
-                      value={incidentForm.idIsmAsignado}
-                      onChange={(e) => setIncidentForm({ ...incidentForm, idIsmAsignado: e.target.value })}
-                    >
-                      <MenuItem value="">{tx('Sin asignar (Pendiente)', 'Unassigned (Pending)')}</MenuItem>
-                      {availableEngineers.map((eng) => (
-                        <MenuItem key={eng.id} value={eng.id}>
-                          {eng.nombre}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                  <FormControl fullWidth size="small">
-                    <InputLabel id="form-prio-label">{tx('Prioridad', 'Priority')}</InputLabel>
-                    <Select
-                      labelId="form-prio-label"
-                      label={tx('Prioridad', 'Priority')}
-                      value={incidentForm.prioridad}
-                      onChange={(e) => setIncidentForm({ ...incidentForm, prioridad: e.target.value })}
-                    >
-                      {['1', '2', '3', '4', '5'].map((p) => (
-                        <MenuItem key={p} value={p}>
-                          P{p}
-                        </MenuItem>
-                      ))}
-                    </Select>
-                  </FormControl>
-                </Stack>
-                <TextField
-                  label={tx('Resumen del problema', 'Issue summary')}
-                  value={incidentForm.resumen}
-                  onChange={(e) => setIncidentForm({ ...incidentForm, resumen: e.target.value })}
-                  required
-                  fullWidth
-                  size="small"
-                />
-                <TextField
-                  label={tx('Descripción técnica', 'Technical description')}
-                  value={incidentForm.descripcion}
-                  onChange={(e) => setIncidentForm({ ...incidentForm, descripcion: e.target.value })}
-                  multiline
-                  minRows={3}
-                  fullWidth
-                />
-              </Stack>
-            </DialogContent>
-            <DialogActions sx={{ p: 2 }}>
-              <Button onClick={() => setOpenCreateModal(false)} disabled={savingIncident}>
-                {tx('Cancelar', 'Cancel')}
-              </Button>
-              <Button
-                type="submit"
-                variant="contained"
-                disabled={savingIncident}
-                sx={{ bgcolor: '#003359', fontWeight: 800, '&:hover': { bgcolor: '#002642' } }}
-              >
-                {savingIncident ? tx('Guardando...', 'Saving...') : tx('Crear incidente', 'Create incident')}
-              </Button>
-            </DialogActions>
-          </Box>
-        </Dialog>
       </Box>
-    </DistribuidorLayout>
+    </Box>
   );
 }
 
-export default DistributorOverviewPage;
+function MiJornada({ jornada }) {
+  const tx = useTx();
+  const entrada = jornada.entradaMs
+    ? new Date(jornada.entradaMs).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    : null;
+  return (
+    <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+        <Titulo sub={entrada ? tx(`Entrada ${entrada}`, `Clocked in ${entrada}`) : tx('Sin entrada hoy', 'No clock-in today')}>{tx('Mi jornada', 'My shift')}</Titulo>
+        <ChipEstatusIsm estatus={entrada && jornada.estatus === 'sin_reportar' ? 'terminada' : jornada.estatus} />
+      </Stack>
+    </Box>
+  );
+}
+
+function AbiertosPorEstatus({ r }) {
+  const tx = useTx();
+  const filas = [
+    [tx('Pendientes', 'Pending'), r.pendientes, C.orange],
+    [tx('Por iniciar', 'Not started'), r.porIniciar, C.blue],
+    [tx('En atención', 'In progress'), r.atendiendo, C.purple],
+    [tx('Finalizados hoy', 'Completed today'), r.finalizadosHoy, C.green],
+  ];
+  const max = Math.max(1, ...filas.map((f) => f[1]));
+  const abiertos = r.pendientes + r.enAtencion;
+  return (
+    <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
+      <Titulo sub={tx(`${abiertos} abiertos · ${r.finalizadosHoy} finalizados hoy`, `${abiertos} open · ${r.finalizadosHoy} completed today`)}>{tx('Abiertos por estatus', 'Open by status')}</Titulo>
+      <Stack spacing={1} sx={{ mt: 1.25 }}>
+        {filas.map(([l, v, c]) => (
+          <Stack key={l} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <Typography noWrap sx={{ fontSize: '0.73rem', color: C.secondary, width: 98, flexShrink: 0 }}>{l}</Typography>
+            <Box sx={{ flex: 1, height: 6, borderRadius: 3, bgcolor: C.track, overflow: 'hidden' }}>
+              <Box sx={{ width: `${(v / max) * 100}%`, height: '100%', bgcolor: c }} />
+            </Box>
+            <Typography sx={{ fontSize: '0.79rem', fontWeight: 700, color: C.text, minWidth: 18, textAlign: 'right' }}>{v}</Typography>
+          </Stack>
+        ))}
+      </Stack>
+    </Box>
+  );
+}
+
+export default function DistributorOverviewPage() {
+  const tx = useTx();
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState('');
+  const [actualizado, setActualizado] = useState(null);
+  const [refrescando, setRefrescando] = useState(false);
+  const [asignandoId, setAsignandoId] = useState(null);
+  const [menuAsignar, setMenuAsignar] = useState(null); // { anchor, incidente }
+  const [menuPendientes, setMenuPendientes] = useState(null); // { anchor, ingeniero }
+  const [detalle, setDetalle] = useState(null);
+  const [formulario, setFormulario] = useState(null); // { incidente } · null = cerrado
+  const [mensaje, setMensaje] = useState(null);
+
+  const aplicar = useCallback((data) => {
+    setDatos(data);
+    setActualizado(Date.now());
+    setError('');
+  }, []);
+  const fallo = useCallback((err) => setError(err.response?.data?.message || tx('No fue posible cargar la vista general.', 'Could not load the overview.')), [tx]);
+
+  const cargar = useCallback((silencioso = false) => consultar().then(aplicar, (err) => { if (!silencioso) fallo(err); }), [aplicar, fallo]);
+
+  useEffect(() => {
+    let vigente = true;
+    consultar().then((data) => { if (vigente) aplicar(data); }, (err) => { if (vigente) fallo(err); });
+    return () => { vigente = false; };
+  }, [aplicar, fallo]);
+
+  usePolling(useCallback(() => cargar(true), [cargar]), 30000);
+
+  const refrescar = () => {
+    setRefrescando(true);
+    cargar().finally(() => setRefrescando(false));
+  };
+
+  const asignar = async (incidente, ingeniero) => {
+    setMenuAsignar(null);
+    setMenuPendientes(null);
+    if (!incidente || !ingeniero) return; // dejó de estar disponible mientras el menú estaba abierto
+    setAsignandoId(incidente.id);
+    try {
+      await api.put(`/incidentes/${incidente.id}`, { idIsmAsignado: ingeniero.id, estatus: 'EN ATENCION' });
+      setMensaje({ tipo: 'success', texto: tx(`${incidente.folio} asignado a ${ingeniero.nombre}.`, `${incidente.folio} assigned to ${ingeniero.nombre}.`) });
+      await cargar(true);
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: err.response?.data?.message || tx('No fue posible asignar el incidente.', 'Could not assign the incident.') });
+    } finally {
+      setAsignandoId(null);
+    }
+  };
+
+  const porAsignar = useMemo(() => (datos?.incidentes || []).filter((i) => i.estatus === 'PENDIENTE' && !i.idIsm), [datos]);
+  const alertas = useMemo(() => calcularAlertas(datos?.incidentes || [], tx), [datos, tx]);
+  const libres = useMemo(() => (datos?.ingenieros || []).filter((r) => r.libre).map((r) => ({ ...r, minutosEnMesa: r.minutosEnEstatus })), [datos]);
+  // Misma plaza que el incidente primero; después, quien lleva más tiempo esperando
+  const libresMenu = useMemo(() => {
+    const plaza = menuAsignar?.incidente.plaza;
+    return [...libres.filter((l) => mismaPlaza(l.plaza, plaza)), ...libres.filter((l) => !mismaPlaza(l.plaza, plaza))];
+  }, [libres, menuAsignar]);
+
+  const r = datos?.resumen;
+  const semana = datos?.semana || [];
+  const hoy = semana[semana.length - 1] || {};
+  const enCampo = (datos?.ingenieros || []).filter((i) => i.estatus === 'campo').length;
+  const masAntiguo = porAsignar.length ? Math.max(...porAsignar.map((i) => i.minutosAbierto)) : null;
+  const dif = r ? r.finalizadosHoy - r.finalizadosAyer : 0;
+
+  return (
+    <DistributorLayout>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
+        {error && (
+          <Alert severity="error" icon={<ErrorOutlineOutlined />} sx={{ borderRadius: 2, flexShrink: 0 }}
+            action={<Button color="inherit" size="small" onClick={() => cargar()}>{tx('Reintentar', 'Retry')}</Button>}>
+            {error}
+          </Alert>
+        )}
+        {!datos ? (
+          !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
+        ) : (
+          <>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr)) minmax(0, 1.65fr)' }, gap: 1.25, flexShrink: 0 }}>
+              <Kpi
+                label={tx('Por asignar', 'To assign')} value={r.porAsignar} color={C.red} activo={r.porAsignar > 0}
+                serie={semana.map((d) => d.creados)} serieTitulo={tx('Incidentes creados por día · últimos 7 días', 'Incidents created per day · last 7 days')}
+                foot={masAntiguo != null ? tx(`Más antiguo: ${tiempoCorto(masAntiguo)}`, `Oldest: ${tiempoCorto(masAntiguo)}`) : tx('Todo asignado', 'All assigned')}
+                footColor={masAntiguo != null ? C.redText : C.muted}
+              />
+              <Kpi
+                label={tx('Libres en mesa', 'Free at desk')} value={libres.length} extra={`/ ${datos.ingenieros.length}`} color={C.blue}
+                serie={datos.mesaPorHora} serieTitulo={tx('ISM/MESA en mesa por hora · hoy', 'ISM/Desk at desk per hour · today')}
+                foot={libres.length ? tx('Listos para asignar', 'Ready to assign') : tx('Nadie libre ahora', 'Nobody free now')}
+              />
+              <Kpi
+                label={tx('En campo', 'In field')} value={enCampo} color="#0E9F6E"
+                serie={datos.campoPorHora} serieTitulo={tx('En campo por hora · hoy', 'In field per hour · today')}
+                foot={tx(`de ${datos.ingenieros.length} ISM/MESA`, `of ${datos.ingenieros.length} ISM/Desk`)}
+              />
+              <Kpi
+                label={tx('En atención', 'In progress')} value={r.atendiendo} color={C.purple}
+                serie={semana.map((d) => d.abiertos)} serieTitulo={tx('Abiertos al cierre de cada día · últimos 7 días', 'Open at end of day · last 7 days')}
+                foot={r.atendiendoMaxMin != null ? tx(`Máx. ${minutosTexto(r.atendiendoMaxMin)}`, `Max. ${minutosTexto(r.atendiendoMaxMin)}`) : tx('Nadie atendiendo', 'None in progress')}
+              />
+              <Kpi
+                label={tx('Cerrados hoy', 'Closed today')} value={r.finalizadosHoy} color={C.green}
+                serie={semana.map((d) => d.finalizados)} serieTitulo={tx('Finalizados por día · últimos 7 días', 'Completed per day · last 7 days')}
+                foot={`${dif >= 0 ? '+' : '−'}${Math.abs(dif)} ${tx('vs ayer', 'vs yesterday')}`} footColor={dif >= 0 ? C.greenText : C.redText}
+              />
+              <Kpi
+                label={tx('Respuesta', 'Response')} value={hoy.respuesta ?? '—'} extra={hoy.respuesta != null ? 'min' : null} color={C.orangeDark}
+                serie={semana.map((d) => d.respuesta)} serieTitulo={tx('Respuesta promedio (min) por día · últimos 7 días', 'Average response (min) per day · last 7 days')}
+                foot={tx('Hoy, hasta atención', 'Today, until started')}
+              />
+              <AccionesCard
+                actualizado={actualizado} alertas={alertas}
+                onCrear={() => setFormulario({ incidente: null })} textoCrear={tx('Crear incidente', 'Create incident')}
+                accion={{ texto: tx('Actualizar', 'Refresh'), icon: RefreshOutlined, onClick: refrescar, ocupado: refrescando }}
+              />
+            </Box>
+
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '270px minmax(0, 1fr) 250px', xl: '300px minmax(0, 1fr) 300px' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+              <PorAsignar
+                incidentes={porAsignar} total={r.porAsignar} asignandoId={asignandoId} onVer={setDetalle}
+                onAsignar={(anchor, incidente) => setMenuAsignar({ anchor, incidente })}
+              />
+              <IsmAhora ingenieros={datos.ingenieros} onAsignar={(anchor, ingeniero) => setMenuPendientes({ anchor, ingeniero })} />
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0, overflow: 'auto' }}>
+                <MiJornada jornada={datos.jornada} />
+                <AbiertosPorEstatus r={r} />
+                <IncidentesPorHora porHora={datos.porHora} titulo={tx('Por hora', 'Per hour')} />
+              </Box>
+            </Box>
+          </>
+        )}
+      </Box>
+
+      <MenuAsignar
+        anchor={menuAsignar?.anchor} onClose={() => setMenuAsignar(null)} libres={libresMenu}
+        onElegir={(id) => asignar(menuAsignar.incidente, libres.find((l) => l.id === id))}
+      />
+      <MenuPendientes
+        anchor={menuPendientes?.anchor} onClose={() => setMenuPendientes(null)} pendientes={porAsignar}
+        onElegir={(id) => asignar(porAsignar.find((i) => i.id === id), menuPendientes.ingeniero)}
+      />
+      <DetalleIncidente
+        incidente={detalle} onClose={() => setDetalle(null)}
+        onEditar={(incidente) => { setDetalle(null); setFormulario({ incidente }); }}
+      />
+      {formulario && (
+        <FormularioIncidente
+          incidente={formulario.incidente} esDistribuidor tecnicos={datos?.ingenieros || []}
+          onClose={() => setFormulario(null)} onGuardado={() => cargar(true)} onMensaje={setMensaje}
+        />
+      )}
+      <Snackbar open={Boolean(mensaje)} autoHideDuration={3500} onClose={() => setMensaje(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
+        {mensaje ? <Alert severity={mensaje.tipo} onClose={() => setMensaje(null)} sx={{ fontSize: '0.8rem' }}>{mensaje.texto}</Alert> : <span />}
+      </Snackbar>
+    </DistributorLayout>
+  );
+}

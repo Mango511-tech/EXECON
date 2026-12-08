@@ -164,9 +164,10 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
   const menuSections = isDistributor
     ? [
         {
-          label: t('navOperations'),
+          label: t('navDistributor'),
           items: [
             { text: t('navGeneral'), icon: <GridViewOutlined />, path: '/distribuidor', end: true },
+            { text: t('navDistribution'), icon: <AssignmentOutlined />, path: '/distribuidor/incidentes' },
           ],
         },
       ]

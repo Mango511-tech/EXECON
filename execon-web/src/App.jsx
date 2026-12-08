@@ -262,18 +262,14 @@ function App() {
         path="/distribuidor/incidentes"
         element={
           <RutaProtegida rolesPermitidos={ROLES_DISTRIBUIDOR}>
-            <DistributorOverviewPage />
+            <OnsiteDistributionPage />
           </RutaProtegida>
         }
       />
 
       <Route
         path="/distribuidor/onsite"
-        element={
-          <RutaProtegida rolesPermitidos={ROLES_DISTRIBUIDOR}>
-            <DistributorOverviewPage />
-          </RutaProtegida>
-        }
+        element={<Navigate to="/distribuidor/incidentes" replace />}
       />
 
       <Route

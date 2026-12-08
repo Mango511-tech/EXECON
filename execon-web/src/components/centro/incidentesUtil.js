@@ -1,0 +1,68 @@
+// Reglas y utilidades de incidentes compartidas por supervisor y distribuidor.
+import { ReportProblemOutlined, TimerOutlined } from '@mui/icons-material';
+
+import { C, PRIORIDAD, minutosTexto } from './tokens';
+
+// Mismos umbrales que las alertas de la Vista General
+export const MIN_CRITICO_SIN_ASIGNAR = 15;
+export const MIN_EN_ATENCION_LARGO = 240;
+
+export const ESTATUS_INC = {
+  PENDIENTE: { label: 'Pendiente', en: 'Pending', color: C.redText, bg: '#FDECEC' },
+  'EN ATENCION': { label: 'En atención', en: 'In progress', color: C.purple, bg: '#EFECFA' },
+  FINALIZADO: { label: 'Finalizado', en: 'Completed', color: C.greenText, bg: '#E7F7EF' },
+};
+
+export const ESTATUS_ISM = {
+  campo: { label: 'En campo', en: 'In field', color: '#0E9F6E', bg: '#E7F7EF' },
+  mesa: { label: 'En mesa', en: 'At desk', color: C.blue, bg: '#E8F1FB' },
+  proyecto: { label: 'En proyecto', en: 'In project', color: C.purple, bg: '#EFECFA' },
+  comida: { label: 'En comida', en: 'At lunch', color: C.orangeDark, bg: '#FDF3E3' },
+  sin_reportar: { label: 'Sin reportar', en: 'Unreported', color: C.red, bg: '#FDECEC' },
+  terminada: { label: 'Jornada terminada', en: 'Shift ended', color: C.muted, bg: C.track },
+  vacaciones: { label: 'Vacaciones', en: 'On vacation', color: C.muted, bg: C.track },
+};
+
+export const safeText = (val) => (val === null || val === undefined ? '' : String(val).trim());
+
+export const getNombreUsuario = (u) => safeText(u?.nombreCompleto || u?.nombre_completo || u?.nombre);
+
+export function normalizarEstatus(status) {
+  const n = safeText(status).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+  if (n === 'EN ATENCION' || n === 'ASIGNADO') return 'EN ATENCION';
+  if (n === 'FINALIZADO' || n === 'RESUELTO' || n === 'CERRADO') return 'FINALIZADO';
+  return 'PENDIENTE';
+}
+
+export function usuarioEsDistribuidor() {
+  try {
+    return safeText(JSON.parse(localStorage.getItem('execon_usuario') || 'null')?.rol).toLowerCase().startsWith('distribuidor');
+  } catch {
+    return false;
+  }
+}
+
+export function ubicacionDe(i, tx = (es) => es) {
+  return [i.sitio, i.plaza].filter(Boolean).join(' · ') || tx('Sin ubicación', 'No location');
+}
+
+export function calcularAlertas(incidentes, tx) {
+  const list = [];
+  incidentes.forEach((i) => {
+    if (i.estatus === 'PENDIENTE' && ['P1', 'P2'].includes(i.prioridad) && i.minutosAbierto >= MIN_CRITICO_SIN_ASIGNAR) {
+      const p = PRIORIDAD[i.prioridad];
+      list.push({
+        key: `c${i.id}`, icon: ReportProblemOutlined, color: C.redText, bg: '#FDECEC',
+        texto: `${i.folio} ${tx(p.label, p.en).toLowerCase()} ${tx('sin asignar', 'unassigned')} · ${minutosTexto(i.minutosAbierto)}`,
+      });
+    }
+    if (i.estatus === 'EN ATENCION' && i.minutosAbierto >= MIN_EN_ATENCION_LARGO) {
+      const quien = i.ingeniero ? ` (${i.ingeniero})` : '';
+      list.push({
+        key: `l${i.id}`, icon: TimerOutlined, color: '#B45309', bg: '#FDF3E3',
+        texto: tx(`${i.folio} lleva ${minutosTexto(i.minutosAbierto)} abierto${quien}`, `${i.folio} open for ${minutosTexto(i.minutosAbierto)}${quien}`),
+      });
+    }
+  });
+  return list;
+}

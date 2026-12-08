@@ -28,11 +28,11 @@ export const cardSx = {
 };
 
 export const PRIORIDAD = {
-  P1: { label: 'Crítica', color: C.red, bg: '#FDECEC' },
-  P2: { label: 'Alta', color: C.orangeDark, bg: '#FDF3E3' },
-  P3: { label: 'Media', color: C.blue, bg: '#E8F1FB' },
-  P4: { label: 'Baja', color: C.muted, bg: C.track },
-  P5: { label: 'Baja', color: C.muted, bg: C.track },
+  P1: { label: 'Crítica', en: 'Critical', color: C.red, bg: '#FDECEC' },
+  P2: { label: 'Alta', en: 'High', color: C.orangeDark, bg: '#FDF3E3' },
+  P3: { label: 'Media', en: 'Medium', color: C.blue, bg: '#E8F1FB' },
+  P4: { label: 'Baja', en: 'Low', color: C.muted, bg: C.track },
+  P5: { label: 'Baja', en: 'Low', color: C.muted, bg: C.track },
 };
 
 export const AVATAR_COLORES = [

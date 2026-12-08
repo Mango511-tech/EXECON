@@ -22,11 +22,14 @@
 
 const express = require('express');
 const pool = require('../db/pool');
+const { sqlApoyo } = require('../db/apoyo');
 const verificarToken = require('../middleware/auth');
 const { permitirRoles } = require('../middleware/auth');
 
 const router = express.Router();
-router.use(verificarToken, permitirRoles('admin', 'supervisor'));
+router.use(verificarToken);
+const soloSupervision = permitirRoles('admin', 'supervisor');
+const conDistribuidor = permitirRoles('admin', 'supervisor', 'distribuidor');
 
 const HORA_INICIO_EJE = 7;
 const HORA_FIN_EJE = 20;
@@ -97,7 +100,7 @@ function leerFiltros(query) {
   return { plaza, turno };
 }
 
-router.get('/hoy', async (req, res) => {
+router.get('/hoy', soloSupervision, async (req, res) => {
   const { plaza, turno } = leerFiltros(req.query);
   const params = [turno, plaza];
 
@@ -451,7 +454,7 @@ const CTE_ESPERADOS = `
   )
 `;
 
-router.get('/tendencias', async (req, res) => {
+router.get('/tendencias', soloSupervision, async (req, res) => {
   const periodo = Object.hasOwn(DIAS_PERIODO, String(req.query.periodo)) ? String(req.query.periodo) : 'semana';
   const nDias = DIAS_PERIODO[periodo];
 
@@ -579,7 +582,7 @@ router.get('/tendencias', async (req, res) => {
    Vista "Incidentes y Onsites": indicadores, gráficas,
    ingenieros libres en mesa y lista de trabajo del día.
    ========================================================= */
-router.get('/incidentes', async (req, res) => {
+router.get('/incidentes', conDistribuidor, async (req, res) => {
   const params = [null, null];
   // Consultas que solo usan incidentes: el filtro de plaza queda como $1
   const CTE_INC = CTE_INCIDENTES.replaceAll('$2', '$1');
@@ -588,7 +591,9 @@ router.get('/incidentes', async (req, res) => {
     const historial = await pool.query(`SELECT to_regclass('public.historial_estatus') IS NOT NULL AS existe`);
     const hayHistorial = historial.rows[0].existe;
 
-    const [resumen, semana, porHora, libres, lista, mesaPorHora] = await Promise.all([
+    const apoyo = await sqlApoyo();
+
+    const [resumen, semana, porHora, libres, lista, ocupados, mesaPorHora] = await Promise.all([
       /* ---------- Indicadores ---------- */
       pool.query(
         `
@@ -599,6 +604,11 @@ router.get('/incidentes', async (req, res) => {
           COUNT(*) FILTER (WHERE estatus = 'EN ATENCION')::int AS "enAtencion",
           MAX(EXTRACT(EPOCH FROM (NOW() - COALESCE(inicio_atencion, creado))) / 60)
             FILTER (WHERE estatus = 'EN ATENCION')::int AS "masLargoMin",
+          COUNT(*) FILTER (WHERE estatus = 'PENDIENTE' AND id_ism IS NULL)::int AS "porAsignar",
+          COUNT(*) FILTER (WHERE estatus = 'EN ATENCION' AND inicio_atencion IS NULL)::int AS "porIniciar",
+          COUNT(*) FILTER (WHERE estatus = 'EN ATENCION' AND inicio_atencion IS NOT NULL)::int AS atendiendo,
+          FLOOR(MAX(EXTRACT(EPOCH FROM (NOW() - inicio_atencion)) / 60)
+            FILTER (WHERE estatus = 'EN ATENCION'))::int AS "atendiendoMaxMin",
           COUNT(*) FILTER (WHERE estatus = 'FINALIZADO' AND cerrado::date = CURRENT_DATE)::int AS "finalizadosHoy",
           COUNT(*) FILTER (WHERE estatus = 'FINALIZADO' AND cerrado::date = CURRENT_DATE - 1)::int AS "finalizadosAyer",
           COUNT(*) FILTER (WHERE creado::date = CURRENT_DATE)::int AS "creadosHoy",
@@ -684,9 +694,14 @@ router.get('/incidentes', async (req, res) => {
           CASE WHEN inc.inicio_atencion IS NOT NULL
                THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(inc.cerrado, NOW()) - inc.inicio_atencion)) / 60))::int
           END AS "minutosAtencion",
-          (inc.inicio_atencion IS NOT NULL) AS atendiendo
+          (inc.inicio_atencion IS NOT NULL) AS atendiendo,
+          COALESCE(i.compania, i.cliente_nombre) AS cliente,
+          TO_CHAR(i.inicio_atencion, 'YYYY-MM-DD"T"HH24:MI') AS atencion,
+          TO_CHAR(i.finalizado_en, 'YYYY-MM-DD"T"HH24:MI') AS finalizado,
+          ${apoyo.columnas}
         FROM inc
         JOIN public.incidentes i ON i.id = inc.id
+        ${apoyo.join}
         LEFT JOIN public.usuarios u ON u.id = inc.id_ism
         WHERE inc.estatus <> 'FINALIZADO' OR inc.cerrado::date = CURRENT_DATE
         ORDER BY
@@ -697,6 +712,34 @@ router.get('/incidentes', async (req, res) => {
         LIMIT 300
         `,
         soloInc,
+      ),
+
+      /* ---------- Ocupados: con incidente en atención o fuera de mesa ---------- */
+      pool.query(
+        `
+        WITH ${CTE_INGENIEROS}, ${CTE_INCIDENTES}
+        SELECT
+          ing.id,
+          ing.nombre,
+          rj.estatus,
+          CASE WHEN rj.actualizado_en IS NULL THEN NULL
+               ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - rj.actualizado_en)) / 60))::int
+          END AS "minutosEnEstatus",
+          actual.folio
+        FROM ing
+        LEFT JOIN public.registros_jornada rj
+          ON rj.id_ingeniero = ing.id AND rj.fecha = CURRENT_DATE AND rj.hora_salida IS NULL
+        LEFT JOIN LATERAL (
+          SELECT inc.folio
+          FROM inc
+          WHERE inc.id_ism = ing.id AND inc.estatus = 'EN ATENCION'
+          ORDER BY (inc.inicio_atencion IS NULL), inc.prioridad, inc.creado
+          LIMIT 1
+        ) actual ON TRUE
+        WHERE actual.folio IS NOT NULL OR rj.estatus IN ('campo', 'comida', 'proyecto')
+        ORDER BY ing.nombre
+        `,
+        params,
       ),
 
       /* ---------- Ingenieros en mesa por hora hoy (historial) ---------- */
@@ -733,6 +776,7 @@ router.get('/incidentes', async (req, res) => {
         semana: semana.rows,
         porHora: porHora.rows,
         libres: libres.rows,
+        ocupados: ocupados.rows,
         incidentes: lista.rows,
         mesaPorHora: mesaPorHora ? mesaPorHora.rows.map((r) => r.mesa) : null,
       },
@@ -740,6 +784,114 @@ router.get('/incidentes', async (req, res) => {
   } catch (error) {
     console.error('Error en /api/centro/incidentes:', error);
     res.status(500).json({ success: false, message: 'No fue posible obtener los incidentes.' });
+  }
+});
+
+/* =========================================================
+   GET /api/centro/ism-ahora
+   Tabla "ISM/MESA ahora" del distribuidor: estado, incidente actual
+   y turno de hoy. No incluye entradas, salidas ni comidas.
+
+   plaza del ISM (usuarios no la guarda): la del sitio registrado hoy, la de
+   su incidente en atención o la del último que cerró hoy; si no hay, null.
+   ========================================================= */
+router.get('/ism-ahora', conDistribuidor, async (req, res) => {
+  try {
+    const historial = await pool.query(`SELECT to_regclass('public.historial_estatus') IS NOT NULL AS existe`);
+
+    const [personal, campoPorHora] = await Promise.all([
+      pool.query(
+        `
+        WITH ${CTE_INGENIEROS}, ${CTE_INCIDENTES}
+        SELECT
+          ing.id,
+          ing.nombre,
+          ing.turno,
+          TO_CHAR(ing.hora_inicio, 'HH24:MI') AS "turnoInicio",
+          TO_CHAR(ing.hora_fin, 'HH24:MI') AS "turnoFin",
+          est.estatus,
+          (est.estatus = 'mesa' AND rj.hora_salida IS NULL AND actual.id IS NULL) AS libre,
+          CASE WHEN rj.actualizado_en IS NULL THEN NULL
+               ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - rj.actualizado_en)) / 60))::int
+          END AS "minutosEnEstatus",
+          COALESCE(NULLIF(TRIM(s.plaza_cliente), ''), actual.plaza, ultimo.plaza) AS plaza,
+          actual.folio AS "incidenteFolio",
+          actual.resumen AS "incidenteResumen",
+          (SELECT COUNT(*)::int FROM inc
+            WHERE inc.id_ism = ing.id
+              AND (inc.estatus = 'EN ATENCION' OR (inc.estatus = 'FINALIZADO' AND inc.cerrado::date = CURRENT_DATE))) AS "incidentesHoy"
+        FROM ing
+        LEFT JOIN public.registros_jornada rj
+          ON rj.id_ingeniero = ing.id AND rj.fecha = CURRENT_DATE
+        LEFT JOIN public.sitios s ON s.id_sitio = rj.id_sitio
+        LEFT JOIN LATERAL (
+          SELECT p.tipo
+          FROM public.planeacion_eventos p
+          WHERE p.id_usuario = ing.id AND CURRENT_DATE BETWEEN p.fecha_inicio AND p.fecha_fin
+          ORDER BY (p.tipo = 'VACACIONES') DESC
+          LIMIT 1
+        ) pe ON TRUE
+        CROSS JOIN LATERAL (
+          SELECT CASE
+            WHEN pe.tipo = 'VACACIONES' THEN 'vacaciones'
+            WHEN rj.hora_entrada IS NOT NULL AND rj.estatus = 'sin_reportar' THEN 'terminada'
+            WHEN rj.estatus IS NULL AND pe.tipo = 'PROYECTO' THEN 'proyecto'
+            ELSE COALESCE(rj.estatus, 'sin_reportar')
+          END AS estatus
+        ) est
+        LEFT JOIN LATERAL (
+          SELECT inc.id, inc.folio, inc.resumen, inc.plaza
+          FROM inc
+          WHERE inc.id_ism = ing.id AND inc.estatus = 'EN ATENCION'
+          ORDER BY (inc.inicio_atencion IS NULL), inc.prioridad, inc.creado
+          LIMIT 1
+        ) actual ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT inc.plaza
+          FROM inc
+          WHERE inc.id_ism = ing.id AND inc.cerrado::date = CURRENT_DATE AND inc.plaza IS NOT NULL
+          ORDER BY inc.cerrado DESC
+          LIMIT 1
+        ) ultimo ON TRUE
+        ORDER BY libre DESC, (est.estatus = 'mesa') DESC, (est.estatus = 'campo') DESC,
+                 (est.estatus IN ('comida', 'proyecto')) DESC, rj.actualizado_en NULLS LAST, ing.nombre
+        `,
+        [null, null],
+      ),
+
+      historial.rows[0].existe
+        ? pool.query(
+          `
+          WITH ${CTE_INGENIEROS},
+          horas AS (
+            SELECT h, LEAST(CURRENT_DATE + MAKE_TIME(h, 30, 0), LOCALTIMESTAMP) AS punto
+            FROM generate_series(${HORA_INICIO_EJE}, LEAST(${HORA_FIN_EJE}, EXTRACT(HOUR FROM LOCALTIME)::int)) h
+          )
+          SELECT horas.h,
+            (SELECT COUNT(*)::int FROM ing
+              WHERE (SELECT he.estatus FROM public.historial_estatus he
+                      WHERE he.id_ingeniero = ing.id
+                        AND he.desde >= CURRENT_DATE
+                        AND he.desde <= horas.punto::timestamptz
+                      ORDER BY he.desde DESC LIMIT 1) = 'campo') AS campo
+          FROM horas
+          ORDER BY horas.h
+          `,
+          [null],
+        )
+        : Promise.resolve(null),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        ingenieros: personal.rows,
+        campoPorHora: campoPorHora ? campoPorHora.rows.map((r) => r.campo) : null,
+      },
+    });
+  } catch (error) {
+    console.error('Error en /api/centro/ism-ahora:', error);
+    res.status(500).json({ success: false, message: 'No fue posible obtener el estado de los ISM/MESA.' });
   }
 });
 

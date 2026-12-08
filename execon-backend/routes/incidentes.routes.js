@@ -3,6 +3,7 @@ const pool = require('../db/pool');
 const verificarToken = require('../middleware/auth');
 const { permitirRoles } = require('../middleware/auth');
 const { setEstatusJornada } = require('../db/jornada');
+const { ES_DISTRIBUIDOR, hayColumnaApoyo, sqlApoyo, leerApoyo } = require('../db/apoyo');
 
 const router = express.Router();
 router.use(verificarToken);
@@ -24,10 +25,28 @@ function normalizarEstatus(estatus) {
 }
 
 /* =========================================================
+   GET /api/incidentes/distribuidores (para "Distribuidor de apoyo")
+   disponible = false mientras falte la migración 005.
+   ========================================================= */
+router.get('/distribuidores', permitirRoles('admin', 'supervisor', 'distribuidor'), async (req, res) => {
+  try {
+    const [disponible, result] = await Promise.all([
+      hayColumnaApoyo(),
+      pool.query(`SELECT u.id, u.nombre_completo AS nombre FROM public.usuarios u WHERE ${ES_DISTRIBUIDOR} ORDER BY u.nombre_completo`),
+    ]);
+    return res.json({ success: true, disponible, data: result.rows });
+  } catch (error) {
+    console.error('Error al consultar distribuidores:', error);
+    return res.status(500).json({ success: false, message: 'No fue posible consultar los distribuidores.' });
+  }
+});
+
+/* =========================================================
    1. GET /api/incidentes (LISTAR TODOS LOS INCIDENTES)
    ========================================================= */
 router.get('/', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA'), async (req, res) => {
   try {
+    const apoyo = await sqlApoyo();
     const result = await pool.query(`
       SELECT 
         i.id,
@@ -49,10 +68,18 @@ router.get('/', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA')
         u.nombre_completo AS "ismMesa",
         i.id_ism_asignado AS "idIsmMesa",
         sup.nombre_completo AS "asignadoPor",
-        sup.nombre_completo AS "asignadoPorNombre"
+        sup.nombre_completo AS "asignadoPorNombre",
+        -- Datos sin valores por defecto, para el detalle y la edición
+        i.nombre_sitio AS "nombreSitio",
+        COALESCE(i.compania, i.cliente_nombre) AS cliente,
+        TO_CHAR(i.creado_en, 'YYYY-MM-DD"T"HH24:MI') AS "fechaCreado",
+        TO_CHAR(i.inicio_atencion, 'YYYY-MM-DD"T"HH24:MI') AS "fechaAtencion",
+        TO_CHAR(i.finalizado_en, 'YYYY-MM-DD"T"HH24:MI') AS "fechaFinalizado",
+        ${apoyo.columnas}
       FROM public.incidentes i
       LEFT JOIN public.usuarios u ON u.id = i.id_ism_asignado
       LEFT JOIN public.usuarios sup ON sup.id = i.creado_por
+      ${apoyo.join}
       ORDER BY i.id DESC
     `);
 
@@ -94,6 +121,9 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
       return res.status(400).json({ success: false, message: 'El estatus del incidente no es válido.' });
     }
 
+    const apoyo = await leerApoyo(req.body || {});
+    if (apoyo.error) return res.status(apoyo.error.status).json(apoyo.error.body);
+
     // 1. Obtener ID del agente ISM/MESA asignado
     let parsedIsmId = null;
     if (idIsmAsignado) {
@@ -132,9 +162,9 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
           asignado_por,
           estatus,
           origen,
-          creado_en
+          creado_en${apoyo.guardar ? ', id_distribuidor_apoyo' : ''}
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'manual', NOW())
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'manual', NOW()${apoyo.guardar ? ', $15' : ''})
         RETURNING *
       `,
       [
@@ -152,6 +182,7 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
         parsedCreador,
         parsedCreador,
         estatusInicial,
+        ...(apoyo.guardar ? [apoyo.id] : []),
       ]
     );
 
@@ -186,6 +217,8 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     nombreSitio,
     ubicacion,
     plaza,
+    prioridad,
+    compania,
   } = body;
 
   if (!Number.isInteger(incidenteId) || incidenteId <= 0) {
@@ -196,7 +229,7 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
   const isDistributor = req.usuario.rol === 'distribuidor';
   if (
     isIsm &&
-    ['folio', 'resumen', 'nombreSitio', 'ubicacion', 'plaza'].some((field) =>
+    ['folio', 'resumen', 'nombreSitio', 'ubicacion', 'plaza', 'prioridad', 'compania', 'idDistribuidorApoyo'].some((field) =>
       Object.prototype.hasOwnProperty.call(body, field)
     )
   ) {
@@ -240,16 +273,20 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     ) {
       return res.status(403).json({ success: false, message: 'No tienes permisos para realizar esta actualización.' });
     }
+    // El distribuidor corrige datos y asigna; cerrar, reabrir a pendiente o quitar al ISM es del supervisor.
     if (
       isDistributor &&
       ((clearAssignment && hasAssignment) ||
         (estatusLimpio !== null && estatusLimpio !== 'EN ATENCION') ||
-        ['fin', 'duracionMinutos', 'folio', 'resumen', 'descripcion', 'nombreSitio', 'ubicacion', 'plaza'].some((field) =>
+        ['fin', 'duracionMinutos', 'descripcion'].some((field) =>
           Object.prototype.hasOwnProperty.call(body, field)
         ))
     ) {
       return res.status(403).json({ success: false, message: 'No tienes permisos para realizar esta actualización.' });
     }
+
+    const apoyo = await leerApoyo(body);
+    if (apoyo.error) return res.status(apoyo.error.status).json(apoyo.error.body);
 
     const optionalText = (value) => (value === undefined || value === null ? null : String(value).trim());
     const result = await pool.query(
@@ -290,7 +327,11 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
           resumen = COALESCE($8, resumen),
           descripcion = COALESCE($9, descripcion),
           nombre_sitio = COALESCE($10, nombre_sitio),
-          plaza = COALESCE($11, plaza)
+          plaza = COALESCE($11, plaza),
+          prioridad = COALESCE($15, prioridad),
+          compania = COALESCE($16, compania),
+          cliente_nombre = COALESCE($16, cliente_nombre)
+          ${apoyo.guardar ? ', id_distribuidor_apoyo = $17' : ''}
         WHERE id = $12
           AND ($13 = FALSE OR id_ism_asignado = $14)
         RETURNING *
@@ -310,6 +351,9 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
         incidenteId,
         isIsm,
         req.usuario.id,
+        prioridad ? normalizarPrioridad(prioridad) : null,
+        optionalText(compania) || null,
+        ...(apoyo.guardar ? [apoyo.id] : []),
       ],
     );
 
@@ -332,6 +376,9 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     return res.json({ success: true, message: 'Incidente actualizado correctamente.', data: result.rows[0] });
   } catch (error) {
     console.error('Error al actualizar incidente:', error);
+    if (error.code === '23505') {
+      return res.status(409).json({ success: false, message: 'Ya existe un incidente con ese número de folio.' });
+    }
     return res.status(500).json({ success: false, message: 'No fue posible actualizar el incidente.' });
   }
 });

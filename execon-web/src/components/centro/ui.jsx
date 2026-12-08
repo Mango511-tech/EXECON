@@ -1,6 +1,7 @@
 import { Box, Stack, Tooltip, Typography } from '@mui/material';
 import { memo, useEffect, useState } from 'react';
 
+import useTx from '../../hooks/useTx';
 import { C, PRIORIDAD, cardSx, iniciales } from './tokens';
 
 export const Etiqueta = ({ children, color = C.muted }) => (
@@ -18,12 +19,13 @@ export const Titulo = ({ children, sub }) => (
 
 // Mini gráfica de línea en SVG (sin librerías). Los valores null no se dibujan.
 export function Sparkline({ serie, color, titulo }) {
+  const tx = useTx();
   const W = 84;
   const H = 34;
   const puntos = (serie || []).map((v, i) => [i, v]).filter(([, v]) => v != null);
   if (puntos.length < 2) {
     return (
-      <Tooltip title={titulo ? `${titulo}: aún sin historial suficiente` : ''}>
+      <Tooltip title={titulo ? `${titulo}: ${tx('aún sin historial suficiente', 'not enough history yet')}` : ''}>
         <Box sx={{ width: '100%', height: H, display: 'flex', alignItems: 'flex-end' }}>
           <Box sx={{ width: '100%', borderTop: `1px dashed ${C.border}` }} />
         </Box>
@@ -87,10 +89,11 @@ export function Kpi({ label, value, extra, color, serie, serieTitulo, foot, foot
 }
 
 export function ChipPrioridad({ prioridad }) {
+  const tx = useTx();
   const p = PRIORIDAD[prioridad] || PRIORIDAD.P3;
   return (
     <Box component="span" sx={{ px: 0.75, py: 0.1, borderRadius: 1, bgcolor: p.bg, color: p.color, fontSize: '0.64rem', fontWeight: 700 }}>
-      {p.label}
+      {tx(p.label, p.en)}
     </Box>
   );
 }
@@ -105,12 +108,14 @@ export function Avatar({ nombre, color, size = 28 }) {
 
 // Contador "hace X s" aislado para no re-renderizar toda la página
 export const HaceCuanto = memo(function HaceCuanto({ desde }) {
+  const tx = useTx();
   const [ahora, setAhora] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => { if (!document.hidden) setAhora(Date.now()); }, 5000);
     return () => clearInterval(id);
   }, []);
-  if (!desde) return 'cargando…';
+  if (!desde) return tx('cargando…', 'loading…');
   const s = Math.max(0, Math.round((ahora - desde) / 1000));
-  return s < 60 ? `hace ${s} s` : `hace ${Math.floor(s / 60)} min`;
+  const tiempo = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`;
+  return tx(`hace ${tiempo}`, `${tiempo} ago`);
 });

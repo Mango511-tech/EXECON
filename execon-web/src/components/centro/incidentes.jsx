@@ -1,0 +1,416 @@
+// Piezas de incidentes compartidas por supervisor y distribuidor.
+import { AddOutlined, CheckCircleOutlined, CloseOutlined } from '@mui/icons-material';
+import {
+  Box,
+  Button,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  Divider,
+  FormControl,
+  IconButton,
+  InputLabel,
+  ListSubheader,
+  Menu,
+  MenuItem,
+  Select,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+} from '@mui/material';
+import { useEffect, useState } from 'react';
+
+import api from '../../api/client';
+import { usePreferences } from '../../context/PreferencesContext';
+import useTx from '../../hooks/useTx';
+import { ESTATUS_INC, ESTATUS_ISM, getNombreUsuario, ubicacionDe } from './incidentesUtil';
+import { C, MONO, cardSx, minutosTexto } from './tokens';
+import { ChipPrioridad, Etiqueta, HaceCuanto, Titulo } from './ui';
+
+const HORA_INICIO_GRAFICA = 6;
+const HORA_FIN_GRAFICA = 22;
+
+function Chip({ s }) {
+  const tx = useTx();
+  return (
+    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.6, px: 1, height: 21, borderRadius: 999, bgcolor: s.bg }}>
+      <Box sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: s.color }} />
+      <Typography sx={{ fontSize: '0.7rem', fontWeight: 600, color: s.color, whiteSpace: 'nowrap' }}>{tx(s.label, s.en)}</Typography>
+    </Box>
+  );
+}
+
+export const ChipEstatusInc = ({ estatus }) => <Chip s={ESTATUS_INC[estatus] || ESTATUS_INC.PENDIENTE} />;
+export const ChipEstatusIsm = ({ estatus }) => <Chip s={ESTATUS_ISM[estatus] || ESTATUS_ISM.sin_reportar} />;
+
+// Tarjeta En vivo: crear, una segunda acción, alertas y hora del último refresco
+export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion }) {
+  const tx = useTx();
+  const primera = alertas[0];
+  const btnSx = { flex: 1, minWidth: 0, height: 30, px: 1, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
+  return (
+    <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+      <Stack direction="row" spacing={0.75}>
+        <Button
+          size="small" variant="contained" disableElevation onClick={onCrear}
+          startIcon={<AddOutlined sx={{ fontSize: 16 }} />}
+          sx={{ ...btnSx, ...(textoCrear && { flex: '1 0 auto', px: 0.75 }), bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
+        >
+          {textoCrear || tx('Crear', 'Create')}
+        </Button>
+        <Button
+          size="small" variant="outlined" onClick={accion.onClick} disabled={accion.ocupado}
+          startIcon={accion.ocupado ? <CircularProgress size={12} /> : <accion.icon sx={{ fontSize: 15 }} />}
+          sx={{
+            ...btnSx, borderColor: C.border, color: C.navy,
+            // Con el texto largo de crear, el icono solo cabe en pantallas anchas
+            ...(textoCrear && { flex: '1 0 auto', px: 0.75, '& .MuiButton-startIcon': { mr: 0.5, display: { lg: 'none', xl: 'inherit' } } }),
+          }}
+        >
+          {accion.texto}
+        </Button>
+      </Stack>
+      <Tooltip
+        placement="bottom-start"
+        title={alertas.length > 1 ? <Box>{alertas.map((a) => <div key={a.key}>{a.texto}</div>)}</Box> : ''}
+      >
+        <Stack direction="row" spacing={0.6} sx={{ alignItems: 'center', px: 1, height: 26, borderRadius: 1.5, bgcolor: primera ? primera.bg : '#E9F9F1', minWidth: 0 }}>
+          {primera ? <primera.icon sx={{ fontSize: 14, color: primera.color, flexShrink: 0 }} /> : <CheckCircleOutlined sx={{ fontSize: 14, color: C.greenText }} />}
+          <Typography noWrap sx={{ fontSize: '0.7rem', fontWeight: 600, color: primera ? primera.color : C.greenText, flex: 1, minWidth: 0 }}>
+            {primera ? primera.texto : tx('Sin alertas en este momento', 'No alerts right now')}
+          </Typography>
+          {alertas.length > 1 && (
+            <Typography sx={{ fontSize: '0.66rem', fontWeight: 700, color: primera.color, flexShrink: 0 }}>+{alertas.length - 1}</Typography>
+          )}
+        </Stack>
+      </Tooltip>
+      <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
+        <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: C.green, boxShadow: '0 0 0 3px #DCF5E6', flexShrink: 0 }} />
+        <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>
+          {tx('En vivo · cada 30 s', 'Live · every 30 s')} · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
+        </Typography>
+      </Stack>
+    </Box>
+  );
+}
+
+// Menú para elegir a quién asignar: primero los libres en mesa
+export function MenuAsignar({ anchor, onClose, libres, tecnicos = [], onElegir }) {
+  const tx = useTx();
+  const idsLibres = new Set(libres.map((l) => l.id));
+  const otros = tecnicos.filter((t) => !idsLibres.has(t.id));
+  return (
+    <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} slotProps={{ paper: { sx: { maxHeight: 360, minWidth: 240 } } }}>
+      <ListSubheader sx={{ lineHeight: '30px', fontSize: '0.68rem', fontWeight: 700, color: C.greenText }}>{tx('Libres en mesa', 'Free at desk')}</ListSubheader>
+      {libres.length === 0 && <MenuItem disabled sx={{ fontSize: '0.78rem' }}>{tx('Nadie libre en mesa ahora', 'Nobody free at desk now')}</MenuItem>}
+      {libres.map((l) => (
+        <MenuItem key={`l${l.id}`} onClick={() => onElegir(l.id)} sx={{ fontSize: '0.8rem', gap: 1 }}>
+          {l.nombre}
+          <Typography component="span" sx={{ ml: 'auto', fontSize: '0.68rem', color: C.muted }}>
+            {[l.plaza, minutosTexto(l.minutosEnMesa)].filter(Boolean).join(' · ')}
+          </Typography>
+        </MenuItem>
+      ))}
+      {otros.length > 0 && <Divider />}
+      {otros.length > 0 && <ListSubheader sx={{ lineHeight: '30px', fontSize: '0.68rem', fontWeight: 700 }}>{tx('Otros ISM/MESA', 'Other ISM/Desk')}</ListSubheader>}
+      {otros.map((t) => (
+        <MenuItem key={`t${t.id}`} onClick={() => onElegir(t.id)} sx={{ fontSize: '0.8rem' }}>{getNombreUsuario(t)}</MenuItem>
+      ))}
+    </Menu>
+  );
+}
+
+// Menú inverso: desde un ingeniero libre, elegir qué incidente pendiente tomar
+export function MenuPendientes({ anchor, onClose, pendientes, onElegir }) {
+  const tx = useTx();
+  return (
+    <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} slotProps={{ paper: { sx: { maxHeight: 360, minWidth: 280 } } }}>
+      <ListSubheader sx={{ lineHeight: '30px', fontSize: '0.68rem', fontWeight: 700 }}>{tx('Asignar incidente pendiente', 'Assign pending incident')}</ListSubheader>
+      {pendientes.length === 0 && <MenuItem disabled sx={{ fontSize: '0.78rem' }}>{tx('No hay incidentes pendientes', 'No pending incidents')}</MenuItem>}
+      {pendientes.map((i) => (
+        <MenuItem key={i.id} onClick={() => onElegir(i.id)} sx={{ fontSize: '0.8rem', gap: 1 }}>
+          <Box component="span" sx={{ fontFamily: MONO, fontWeight: 700, color: C.blue, fontSize: '0.74rem' }}>{i.folio}</Box>
+          <ChipPrioridad prioridad={i.prioridad} />
+          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}>{i.resumen}</Box>
+        </MenuItem>
+      ))}
+    </Menu>
+  );
+}
+
+export function IncidentesPorHora({ porHora, titulo }) {
+  const tx = useTx();
+  const horas = porHora.filter((h) => h.h >= HORA_INICIO_GRAFICA && h.h <= HORA_FIN_GRAFICA);
+  const max = Math.max(1, ...horas.map((h) => Math.max(h.creados, h.finalizados)));
+  const total = horas.reduce((a, h) => a + h.creados, 0);
+  return (
+    <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
+      <Stack direction="row" sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}>
+        <Titulo sub={tx(`Hoy · ${total} creados`, `Today · ${total} created`)}>{titulo || tx('Incidentes por hora', 'Incidents per hour')}</Titulo>
+        <Stack direction="row" spacing={1.25} sx={{ fontSize: '0.66rem', color: C.muted }}>
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}><Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: C.blue }} />{tx('Creados', 'Created')}</Stack>
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}><Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: C.brandGreen }} />{tx('Finalizados', 'Completed')}</Stack>
+        </Stack>
+      </Stack>
+      <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '3px', height: 96, mt: 1.25 }}>
+        {horas.map((h) => (
+          <Tooltip key={h.h} title={`${String(h.h).padStart(2, '0')}:00 · ${h.creados} ${tx('creados', 'created')} · ${h.finalizados} ${tx('finalizados', 'completed')}`}>
+            <Box sx={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+              <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '1px', height: 78 }}>
+                <Box sx={{ flex: 1, height: `${(h.creados / max) * 100}%`, minHeight: h.creados ? 2 : 0, bgcolor: C.blue, borderRadius: '2px 2px 0 0' }} />
+                <Box sx={{ flex: 1, height: `${(h.finalizados / max) * 100}%`, minHeight: h.finalizados ? 2 : 0, bgcolor: C.brandGreen, borderRadius: '2px 2px 0 0' }} />
+              </Box>
+              <Box sx={{ borderTop: `1px solid ${h.futura ? C.track : C.border}`, mt: '1px' }} />
+              <Typography sx={{ fontSize: '0.56rem', color: C.faint, display: 'flex', justifyContent: 'center', whiteSpace: 'nowrap', mt: 0.25 }}>
+                {h.h % 2 === 0 ? `${String(h.h).padStart(2, '0')}h` : ' '}
+              </Typography>
+            </Box>
+          </Tooltip>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
+/* ===================== Pop-ups ===================== */
+const papelSx = { paper: { sx: { borderRadius: 2.5, p: 1 } } };
+const tituloSx = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: '1.05rem', color: C.text };
+const botonSx = { bgcolor: C.navy, borderRadius: 2, textTransform: 'none', fontWeight: 700, '&:hover': { bgcolor: '#002642' } };
+const campoSx = { '& .MuiOutlinedInput-root': { borderRadius: 2 } };
+
+// Línea de tiempo de solo lectura con las horas guardadas en la BD
+function LineaTiempo({ incidente }) {
+  const tx = useTx();
+  const { preferences } = usePreferences();
+  const formato = new Intl.DateTimeFormat(preferences?.idioma === 'en-US' ? 'en-US' : 'es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const pasos = [
+    [tx('Creado', 'Created'), incidente.creado],
+    [tx('Inicio de atención', 'Work started'), incidente.atencion],
+    [tx('Finalizado', 'Completed'), incidente.finalizado],
+  ];
+  return (
+    <Box>
+      <Etiqueta>{tx('Línea de tiempo', 'Timeline')}</Etiqueta>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', mt: 1.1 }}>
+        {pasos.map(([l, f]) => (
+          <Box key={l} sx={{ borderTop: `2px solid ${f ? C.blue : C.border}`, pt: 0.75, position: 'relative' }}>
+            <Box sx={{ position: 'absolute', top: -5, left: 0, width: 8, height: 8, borderRadius: '50%', bgcolor: f ? C.blue : C.border }} />
+            <Typography sx={{ fontSize: '0.74rem', fontWeight: 600, color: f ? C.text : C.muted }}>{l}</Typography>
+            <Typography sx={{ fontSize: '0.74rem', color: C.muted }}>{f ? formato.format(new Date(f)) : '—'}</Typography>
+          </Box>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
+export function DetalleIncidente({ incidente, onClose, onEditar }) {
+  const tx = useTx();
+  const i = incidente;
+  const dato = (l, v) => (
+    <Box>
+      <Etiqueta>{l}</Etiqueta>
+      <Typography sx={{ fontSize: '0.85rem', color: C.text, mt: 0.3 }}>{v}</Typography>
+    </Box>
+  );
+  return (
+    <Dialog open={Boolean(i)} onClose={onClose} maxWidth="sm" fullWidth slotProps={papelSx}>
+      <DialogTitle sx={tituloSx}>
+        {tx('Detalle del incidente', 'Incident details')}
+        <IconButton size="small" onClick={onClose} aria-label={tx('Cerrar', 'Close')}><CloseOutlined fontSize="small" /></IconButton>
+      </DialogTitle>
+      {i && (
+        <DialogContent dividers sx={{ borderColor: C.border }}>
+          <Stack spacing={2}>
+            <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center' }}>
+              <Typography sx={{ fontFamily: MONO, fontSize: '1.1rem', fontWeight: 800, color: C.blue }}>{i.folio}</Typography>
+              <ChipPrioridad prioridad={i.prioridad} />
+              <ChipEstatusInc estatus={i.estatus} />
+            </Stack>
+            <Box>
+              <Etiqueta>{tx('Resumen', 'Summary')}</Etiqueta>
+              <Typography sx={{ fontSize: '0.92rem', fontWeight: 700, color: C.text }}>{i.resumen || '—'}</Typography>
+            </Box>
+            {/* Los incidentes sin descripción propia guardan ahí una copia del resumen */}
+            {i.descripcion && i.descripcion !== i.resumen && (
+              <Box>
+                <Etiqueta>{tx('Descripción', 'Description')}</Etiqueta>
+                <Typography sx={{ fontSize: '0.85rem', color: C.secondary, mt: 0.3 }}>{i.descripcion}</Typography>
+              </Box>
+            )}
+            <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+              {dato(tx('Ubicación', 'Location'), ubicacionDe(i, tx))}
+              {dato(tx('Cliente', 'Customer'), i.cliente || '—')}
+              {dato('ISM/MESA', i.ingeniero || tx('Sin asignar', 'Unassigned'))}
+              {dato(tx('Distribuidor de apoyo', 'Support distributor'), i.distribuidorApoyo || '—')}
+              {i.minutosAbierto != null && dato(tx('Tiempo abierto', 'Time open'), minutosTexto(i.minutosAbierto))}
+              {i.minutosAtencion != null && dato(tx('En atención', 'In progress'), minutosTexto(i.minutosAtencion))}
+            </Box>
+            <LineaTiempo incidente={i} />
+          </Stack>
+        </DialogContent>
+      )}
+      <DialogActions sx={{ p: 2 }}>
+        <Button onClick={() => onEditar(i)} sx={{ textTransform: 'none', color: C.navy, fontWeight: 700 }}>{tx('Editar', 'Edit')}</Button>
+        <Button onClick={onClose} variant="contained" disableElevation sx={botonSx}>{tx('Cerrar', 'Close')}</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/*
+  Crear (incidente = null) o editar. Montar solo mientras está abierto.
+  El distribuidor además captura prioridad, cliente y plaza; no puede cerrar,
+  regresar a pendiente ni quitar al ISM (el backend tampoco lo permite).
+*/
+export function FormularioIncidente({ incidente, esDistribuidor, tecnicos, onClose, onGuardado, onMensaje }) {
+  const tx = useTx();
+  const [original] = useState(() => ({
+    folio: incidente?.folio || '',
+    resumen: incidente?.resumen || '',
+    ubicacion: incidente?.sitio || '',
+    plaza: incidente?.plaza || '',
+    cliente: incidente?.cliente || '',
+    prioridad: incidente?.prioridad || 'P3',
+    tecnicoId: incidente?.idIsm || '',
+    apoyoId: incidente?.idDistribuidorApoyo || '',
+    estatus: incidente?.estatus || 'PENDIENTE',
+  }));
+  const [form, setForm] = useState(original);
+  const [apoyos, setApoyos] = useState({ disponible: null, lista: [] });
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    api.get('/incidentes/distribuidores').then(
+      (res) => { if (vigente) setApoyos({ disponible: res.data.disponible, lista: res.data.data || [] }); },
+      () => {},
+    );
+    return () => { vigente = false; };
+  }, []);
+
+  const cambiar = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value }));
+  const cambiarTecnico = (e) => {
+    const tecnicoId = e.target.value;
+    setForm((f) => ({
+      ...f,
+      tecnicoId,
+      // Para el distribuidor, elegir técnico es asignar
+      ...(esDistribuidor && original.estatus === 'PENDIENTE' && { estatus: tecnicoId ? 'EN ATENCION' : 'PENDIENTE' }),
+    }));
+  };
+
+  const guardar = async (e) => {
+    e.preventDefault();
+    if (!form.folio.trim() || !form.resumen.trim()) {
+      onMensaje({ tipo: 'warning', texto: tx('El folio y el resumen del incidente son obligatorios.', 'Ticket and summary are required.') });
+      return;
+    }
+    // Al editar solo se manda lo que cambió
+    const cambio = (campo) => !incidente || form[campo] !== original[campo];
+    const cuerpo = {};
+    if (cambio('folio')) cuerpo.folio = form.folio.trim();
+    if (cambio('resumen')) cuerpo.resumen = form.resumen.trim();
+    if (cambio('ubicacion')) cuerpo.nombreSitio = form.ubicacion.trim();
+    if (esDistribuidor) {
+      if (cambio('plaza')) cuerpo.plaza = form.plaza.trim();
+      if (cambio('cliente')) cuerpo.compania = form.cliente.trim();
+      if (cambio('prioridad')) cuerpo.prioridad = form.prioridad;
+    }
+    if (cambio('tecnicoId')) cuerpo.idIsmAsignado = form.tecnicoId || null;
+    if (cambio('estatus') || cambio('tecnicoId')) cuerpo.estatus = form.estatus;
+    if (apoyos.disponible && cambio('apoyoId')) cuerpo.idDistribuidorApoyo = form.apoyoId || null;
+
+    if (incidente && Object.keys(cuerpo).length === 0) {
+      onClose();
+      return;
+    }
+    setGuardando(true);
+    try {
+      if (incidente) await api.put(`/incidentes/${incidente.id}`, cuerpo);
+      else await api.post('/incidentes', cuerpo);
+      onMensaje({
+        tipo: 'success',
+        texto: incidente ? tx('Incidente actualizado correctamente.', 'Incident updated.') : tx('Incidente registrado correctamente.', 'Incident created.'),
+      });
+      onGuardado();
+      onClose();
+    } catch (err) {
+      setGuardando(false);
+      onMensaje({ tipo: 'error', texto: err.response?.data?.message || tx('Ocurrió un error al guardar el incidente.', 'Could not save the incident.') });
+    }
+  };
+
+  const texto = (campo, label, extra) => (
+    <TextField fullWidth size="small" label={label} value={form[campo]} onChange={cambiar(campo)} sx={campoSx} {...extra} />
+  );
+  const selector = (campo, label, opciones, extra) => (
+    <FormControl fullWidth size="small" disabled={extra?.disabled}>
+      <InputLabel id={`inc-${campo}`}>{label}</InputLabel>
+      <Select labelId={`inc-${campo}`} label={label} value={form[campo]} onChange={extra?.onChange || cambiar(campo)} sx={{ borderRadius: 2 }}>
+        {opciones}
+      </Select>
+    </FormControl>
+  );
+  // Si la persona guardada ya no está en la lista, se conserva como opción
+  const personas = (lista, id, nombre) => (
+    id && !lista.some((p) => p.id === id) ? [{ id, nombre: nombre || `ID ${id}` }, ...lista] : lista
+  ).map((p) => <MenuItem key={p.id} value={p.id}>{getNombreUsuario(p)}</MenuItem>);
+
+  const cerrado = esDistribuidor && original.estatus === 'FINALIZADO';
+  const estatusPermitidos = Object.keys(ESTATUS_INC).filter((k) => !esDistribuidor || k === original.estatus || k === 'EN ATENCION');
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth slotProps={papelSx}>
+      <form onSubmit={guardar}>
+        <DialogTitle sx={tituloSx}>
+          {incidente ? tx('Editar incidente', 'Edit incident') : tx('Nuevo incidente', 'New incident')}
+          <IconButton size="small" onClick={onClose} aria-label={tx('Cerrar', 'Close')}><CloseOutlined fontSize="small" /></IconButton>
+        </DialogTitle>
+        <DialogContent dividers sx={{ borderColor: C.border }}>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            {texto('folio', tx('Folio de asignación *', 'Assignment ticket *'), { slotProps: { input: { sx: { fontFamily: MONO } } } })}
+            {texto('resumen', tx('Resumen / asunto *', 'Summary / subject *'))}
+            {esDistribuidor && (
+              <Stack direction="row" spacing={2}>
+                {selector('prioridad', tx('Prioridad', 'Priority'), ['P1', 'P2', 'P3', 'P4', 'P5'].map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>))}
+                {texto('cliente', tx('Cliente', 'Customer'))}
+              </Stack>
+            )}
+            <Stack direction="row" spacing={esDistribuidor ? 2 : 0}>
+              {esDistribuidor && texto('plaza', tx('Plaza', 'Branch'))}
+              {texto('ubicacion', esDistribuidor ? tx('Sitio / ubicación', 'Site / location') : tx('Ubicación', 'Location'))}
+            </Stack>
+            {selector('tecnicoId', tx('Técnico ISM/MESA', 'ISM/Desk technician'), [
+              <MenuItem key="ninguno" value="" disabled={esDistribuidor && Boolean(original.tecnicoId)}><em>{tx('Sin asignar', 'Unassigned')}</em></MenuItem>,
+              ...personas(tecnicos, original.tecnicoId, incidente?.ingeniero),
+            ], { onChange: cambiarTecnico, disabled: cerrado })}
+            <Box>
+              {selector('apoyoId', tx('Distribuidor de apoyo (opcional)', 'Support distributor (optional)'), [
+                <MenuItem key="ninguno" value=""><em>{tx('Ninguno', 'None')}</em></MenuItem>,
+                ...personas(apoyos.lista, original.apoyoId, incidente?.distribuidorApoyo),
+              ], { disabled: !apoyos.disponible })}
+              {apoyos.disponible === false && (
+                <Typography sx={{ mt: 0.5, fontSize: '0.7rem', color: C.muted }}>
+                  {tx('Disponible al correr la migración 005 en la base de datos.', 'Available once database migration 005 is applied.')}
+                </Typography>
+              )}
+            </Box>
+            {selector('estatus', tx('Estatus', 'Status'), estatusPermitidos.map((k) => (
+              <MenuItem key={k} value={k}>{tx(ESTATUS_INC[k].label, ESTATUS_INC[k].en)}</MenuItem>
+            )), { disabled: cerrado })}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={onClose} sx={{ textTransform: 'none', color: C.muted, fontWeight: 700 }}>{tx('Cancelar', 'Cancel')}</Button>
+          <Button type="submit" variant="contained" disableElevation disabled={guardando} sx={botonSx}>
+            {guardando ? <CircularProgress size={18} color="inherit" /> : tx('Guardar', 'Save')}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}
