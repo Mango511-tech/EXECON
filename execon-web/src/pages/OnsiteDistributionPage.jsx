@@ -620,7 +620,7 @@ export default function OnsiteDistributionPage() {
       <DetalleIncidente incidente={modalDetalle} onClose={() => setModalDetalle(null)} onEditar={abrirEdicion} />
       {formulario && (
         <FormularioIncidente
-          incidente={formulario.incidente} esDistribuidor={esDistribuidor} tecnicos={tecnicos}
+          incidente={formulario.incidente} tecnicos={tecnicos}
           onClose={() => setFormulario(null)} onMensaje={setMensaje}
           onGuardado={() => { cargar(true); setRevision((n) => n + 1); }}
         />

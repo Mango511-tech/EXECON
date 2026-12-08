@@ -362,7 +362,7 @@ export default function DistributorOverviewPage() {
       />
       {formulario && (
         <FormularioIncidente
-          incidente={formulario.incidente} esDistribuidor tecnicos={datos?.ingenieros || []}
+          incidente={formulario.incidente} tecnicos={datos?.ingenieros || []}
           onClose={() => setFormulario(null)} onGuardado={() => cargar(true)} onMensaje={setMensaje}
         />
       )}

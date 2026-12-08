@@ -273,14 +273,13 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     ) {
       return res.status(403).json({ success: false, message: 'No tienes permisos para realizar esta actualización.' });
     }
-    // El distribuidor corrige datos y asigna; cerrar, reabrir a pendiente o quitar al ISM es del supervisor.
+    // El distribuidor tiene las mismas opciones del formulario que el supervisor;
+    // la hora de cierre y la duración las calcula el servidor.
     if (
       isDistributor &&
-      ((clearAssignment && hasAssignment) ||
-        (estatusLimpio !== null && estatusLimpio !== 'EN ATENCION') ||
-        ['fin', 'duracionMinutos', 'descripcion'].some((field) =>
-          Object.prototype.hasOwnProperty.call(body, field)
-        ))
+      ['fin', 'duracionMinutos', 'descripcion'].some((field) =>
+        Object.prototype.hasOwnProperty.call(body, field)
+      )
     ) {
       return res.status(403).json({ success: false, message: 'No tienes permisos para realizar esta actualización.' });
     }
@@ -338,7 +337,7 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
       `,
       [
         clearAssignment,
-        hasAssignment,
+        Boolean(parsedIsmId), // sin ISM nuevo se conserva el actual (p. ej. al finalizar)
         parsedIsmId,
         estatusLimpio,
         fin || null,

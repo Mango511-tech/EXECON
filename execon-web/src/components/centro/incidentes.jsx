@@ -263,10 +263,9 @@ export function DetalleIncidente({ incidente, onClose, onEditar }) {
 
 /*
   Crear (incidente = null) o editar. Montar solo mientras está abierto.
-  El distribuidor además captura prioridad, cliente y plaza; no puede cerrar,
-  regresar a pendiente ni quitar al ISM (el backend tampoco lo permite).
+  Mismas opciones para supervisor y distribuidor.
 */
-export function FormularioIncidente({ incidente, esDistribuidor, tecnicos, onClose, onGuardado, onMensaje }) {
+export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, onMensaje }) {
   const tx = useTx();
   const [original] = useState(() => ({
     folio: incidente?.folio || '',
@@ -298,8 +297,8 @@ export function FormularioIncidente({ incidente, esDistribuidor, tecnicos, onClo
     setForm((f) => ({
       ...f,
       tecnicoId,
-      // Para el distribuidor, elegir técnico es asignar
-      ...(esDistribuidor && original.estatus === 'PENDIENTE' && { estatus: tecnicoId ? 'EN ATENCION' : 'PENDIENTE' }),
+      // Elegir técnico es asignar; quitarlo regresa el incidente a pendiente
+      ...(f.estatus !== 'FINALIZADO' && { estatus: tecnicoId ? 'EN ATENCION' : 'PENDIENTE' }),
     }));
   };
 
@@ -315,11 +314,9 @@ export function FormularioIncidente({ incidente, esDistribuidor, tecnicos, onClo
     if (cambio('folio')) cuerpo.folio = form.folio.trim();
     if (cambio('resumen')) cuerpo.resumen = form.resumen.trim();
     if (cambio('ubicacion')) cuerpo.nombreSitio = form.ubicacion.trim();
-    if (esDistribuidor) {
-      if (cambio('plaza')) cuerpo.plaza = form.plaza.trim();
-      if (cambio('cliente')) cuerpo.compania = form.cliente.trim();
-      if (cambio('prioridad')) cuerpo.prioridad = form.prioridad;
-    }
+    if (cambio('plaza')) cuerpo.plaza = form.plaza.trim();
+    if (cambio('cliente')) cuerpo.compania = form.cliente.trim();
+    if (cambio('prioridad')) cuerpo.prioridad = form.prioridad;
     if (cambio('tecnicoId')) cuerpo.idIsmAsignado = form.tecnicoId || null;
     if (cambio('estatus') || cambio('tecnicoId')) cuerpo.estatus = form.estatus;
     if (apoyos.disponible && cambio('apoyoId')) cuerpo.idDistribuidorApoyo = form.apoyoId || null;
@@ -360,9 +357,6 @@ export function FormularioIncidente({ incidente, esDistribuidor, tecnicos, onClo
     id && !lista.some((p) => p.id === id) ? [{ id, nombre: nombre || `ID ${id}` }, ...lista] : lista
   ).map((p) => <MenuItem key={p.id} value={p.id}>{getNombreUsuario(p)}</MenuItem>);
 
-  const cerrado = esDistribuidor && original.estatus === 'FINALIZADO';
-  const estatusPermitidos = Object.keys(ESTATUS_INC).filter((k) => !esDistribuidor || k === original.estatus || k === 'EN ATENCION');
-
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth slotProps={papelSx}>
       <form onSubmit={guardar}>
@@ -374,20 +368,18 @@ export function FormularioIncidente({ incidente, esDistribuidor, tecnicos, onClo
           <Stack spacing={2} sx={{ pt: 1 }}>
             {texto('folio', tx('Folio de asignación *', 'Assignment ticket *'), { slotProps: { input: { sx: { fontFamily: MONO } } } })}
             {texto('resumen', tx('Resumen / asunto *', 'Summary / subject *'))}
-            {esDistribuidor && (
-              <Stack direction="row" spacing={2}>
-                {selector('prioridad', tx('Prioridad', 'Priority'), ['P1', 'P2', 'P3', 'P4', 'P5'].map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>))}
-                {texto('cliente', tx('Cliente', 'Customer'))}
-              </Stack>
-            )}
-            <Stack direction="row" spacing={esDistribuidor ? 2 : 0}>
-              {esDistribuidor && texto('plaza', tx('Plaza', 'Branch'))}
-              {texto('ubicacion', esDistribuidor ? tx('Sitio / ubicación', 'Site / location') : tx('Ubicación', 'Location'))}
+            <Stack direction="row" spacing={2}>
+              {selector('prioridad', tx('Prioridad', 'Priority'), ['P1', 'P2', 'P3', 'P4', 'P5'].map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>))}
+              {texto('cliente', tx('Cliente', 'Customer'))}
+            </Stack>
+            <Stack direction="row" spacing={2}>
+              {texto('plaza', tx('Plaza', 'Branch'))}
+              {texto('ubicacion', tx('Sitio / ubicación', 'Site / location'))}
             </Stack>
             {selector('tecnicoId', tx('Técnico ISM/MESA', 'ISM/Desk technician'), [
-              <MenuItem key="ninguno" value="" disabled={esDistribuidor && Boolean(original.tecnicoId)}><em>{tx('Sin asignar', 'Unassigned')}</em></MenuItem>,
+              <MenuItem key="ninguno" value="" disabled={form.estatus === 'FINALIZADO' && Boolean(original.tecnicoId)}><em>{tx('Sin asignar', 'Unassigned')}</em></MenuItem>,
               ...personas(tecnicos, original.tecnicoId, incidente?.ingeniero),
-            ], { onChange: cambiarTecnico, disabled: cerrado })}
+            ], { onChange: cambiarTecnico })}
             <Box>
               {selector('apoyoId', tx('Distribuidor de apoyo (opcional)', 'Support distributor (optional)'), [
                 <MenuItem key="ninguno" value=""><em>{tx('Ninguno', 'None')}</em></MenuItem>,
@@ -399,9 +391,9 @@ export function FormularioIncidente({ incidente, esDistribuidor, tecnicos, onClo
                 </Typography>
               )}
             </Box>
-            {selector('estatus', tx('Estatus', 'Status'), estatusPermitidos.map((k) => (
+            {selector('estatus', tx('Estatus', 'Status'), Object.keys(ESTATUS_INC).map((k) => (
               <MenuItem key={k} value={k}>{tx(ESTATUS_INC[k].label, ESTATUS_INC[k].en)}</MenuItem>
-            )), { disabled: cerrado })}
+            )))}
           </Stack>
         </DialogContent>
         <DialogActions sx={{ p: 2 }}>
