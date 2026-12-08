@@ -12,7 +12,6 @@ import {
   Snackbar,
   Stack,
   TextField,
-  Tooltip,
   Typography,
 } from '@mui/material';
 import { memo, useCallback, useEffect, useState } from 'react';
@@ -285,73 +284,6 @@ function Tabla({ abiertos, cerrados, cola, onVer }) {
   );
 }
 
-function MiTurno({ turno }) {
-  const tx = useTx();
-  return (
-    <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
-      <Titulo sub={turno ? [turno.nombre, turno.posicion && `${tx('Posición', 'Position')} ${turno.posicion}`].filter(Boolean).join(' · ') : tx('Sin turno asignado', 'No shift assigned')}>
-        {tx('Mi turno de hoy', "Today's shift")}
-      </Titulo>
-      {turno && (
-        <Typography sx={{ fontSize: turno.inicio ? '1.25rem' : '0.9rem', fontWeight: 800, color: C.text, mt: 0.75 }}>
-          {turno.inicio ? `${turno.inicio} – ${turno.fin}` : tx('Hoy descansas', 'Day off')}
-        </Typography>
-      )}
-      {turno?.inicio && turno.comidaInicio && (
-        <Typography sx={{ fontSize: '0.73rem', color: C.orangeDark, fontWeight: 600 }}>{tx('Comida', 'Lunch')} {turno.comidaInicio} – {turno.comidaFin}</Typography>
-      )}
-      {turno?.actividades.length > 0 && (
-        <Stack spacing={0.6} sx={{ mt: 1, pt: 1, borderTop: `1px solid ${C.track}` }}>
-          {turno.actividades.map((a) => (
-            <Stack key={`${a.canal}${a.inicio}`} direction="row" spacing={1} sx={{ justifyContent: 'space-between' }}>
-              <Typography noWrap title={a.canal} sx={{ fontSize: '0.74rem', color: C.secondary }}>{a.canal}</Typography>
-              <Typography noWrap sx={{ fontSize: '0.72rem', color: C.muted, flexShrink: 0 }}>{a.inicio}–{a.fin}</Typography>
-            </Stack>
-          ))}
-        </Stack>
-      )}
-    </Box>
-  );
-}
-
-// Tiempo en cada estatus de hoy, con los cambios guardados en la BD
-function MiDia({ tramos, ahoraMs }) {
-  const tx = useTx();
-  const partes = tramos
-    .map((t, n) => ({ ...t, hastaMs: tramos[n + 1]?.desdeMs ?? ahoraMs }))
-    .filter((t) => ESTATUS_ISM[t.estatus] && t.estatus !== 'sin_reportar' && t.hastaMs > t.desdeMs);
-  const total = partes.reduce((a, t) => a + t.hastaMs - t.desdeMs, 0);
-  const suma = {};
-  partes.forEach((t) => { suma[t.estatus] = (suma[t.estatus] || 0) + t.hastaMs - t.desdeMs; });
-  return (
-    <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
-      <Titulo sub={tx('Tiempo en cada estatus', 'Time in each status')}>{tx('Mi día', 'My day')}</Titulo>
-      {total === 0 ? (
-        <Typography sx={{ fontSize: '0.76rem', color: C.muted, mt: 1 }}>{tx('Aún sin actividad hoy.', 'No activity yet today.')}</Typography>
-      ) : (
-        <>
-          <Box sx={{ display: 'flex', height: 12, borderRadius: 1, overflow: 'hidden', mt: 1.25, bgcolor: C.track }}>
-            {partes.map((t) => (
-              <Tooltip key={t.desdeMs} title={`${tx(ESTATUS_ISM[t.estatus].label, ESTATUS_ISM[t.estatus].en)} · ${horaDe(t.desdeMs)}–${horaDe(t.hastaMs)}`}>
-                <Box sx={{ width: `${((t.hastaMs - t.desdeMs) / total) * 100}%`, bgcolor: ESTATUS_ISM[t.estatus].color }} />
-              </Tooltip>
-            ))}
-          </Box>
-          <Stack spacing={0.6} sx={{ mt: 1.1 }}>
-            {Object.entries(suma).sort((a, b) => b[1] - a[1]).map(([k, ms]) => (
-              <Stack key={k} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                <Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: ESTATUS_ISM[k].color }} />
-                <Typography sx={{ fontSize: '0.74rem', color: C.secondary, flex: 1 }}>{tx(ESTATUS_ISM[k].label, ESTATUS_ISM[k].en)}</Typography>
-                <Typography sx={{ fontSize: '0.76rem', fontWeight: 700, color: C.text }}>{minutosTexto(Math.floor(ms / 60000))}</Typography>
-              </Stack>
-            ))}
-          </Stack>
-        </>
-      )}
-    </Box>
-  );
-}
-
 // Pop-up con el mismo formato del supervisor. Montar solo mientras está abierto.
 function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
   const tx = useTx();
@@ -538,7 +470,7 @@ export default function IsmMesaDashboardPage() {
               </Box>
             </Box>
 
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '250px minmax(0, 1fr) 240px', xl: '280px minmax(0, 1fr) 290px' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '250px minmax(0, 1fr)', xl: '280px minmax(0, 1fr)' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
               <MiEstatus
                 jornada={jornada} plan={datos.plan} metaMin={datos.jornadaMinutos} activa={activa} guardando={cambiando} onCambiar={cambiarEstatus}
                 bloqueado={enCurso.length > 0 && jornada.estatus === 'campo'}
@@ -546,10 +478,6 @@ export default function IsmMesaDashboardPage() {
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, minHeight: 0, order: { xs: -1, lg: 0 } }}>
                 <OnsiteActual incidente={actual} guardando={guardando} onIniciar={(i) => guardarIncidente(i, 'EN ATENCION')} onAbrir={setDetalle} />
                 <Tabla abiertos={abiertos} cerrados={cerrados} cola={datos.cola} onVer={setDetalle} />
-              </Box>
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0, overflow: 'auto' }}>
-                <MiTurno turno={datos.turno} />
-                <MiDia tramos={datos.tramos} ahoraMs={datos.ahoraMs} />
               </Box>
             </Box>
           </>
