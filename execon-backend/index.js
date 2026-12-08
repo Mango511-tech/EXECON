@@ -6,7 +6,7 @@ const bcrypt = require('bcrypt');
 const ExcelJS = require('exceljs');
 
 const pool = require('./db/pool');
-const { setEstatusJornada } = require('./db/jornada');
+const { setEstatusJornada, leerEstatus, ESTATUS_DE_SUPERVISOR } = require('./db/jornada');
 const verificarToken = require('./middleware/auth');
 const { permitirRoles } = require('./middleware/auth');
 
@@ -413,6 +413,9 @@ app.patch(
       // Un ISM/MESA solo puede cambiar su propio estatus
       if (request.usuario.rol === 'ISM/MESA' && request.usuario.id !== userId) {
         return response.status(403).json({ success: false, message: 'Solo puedes cambiar tu propio estatus.' });
+      }
+      if (request.usuario.rol === 'ISM/MESA' && ESTATUS_DE_SUPERVISOR.includes(leerEstatus(estatus).clave)) {
+        return response.status(403).json({ success: false, message: 'Ese estatus lo asigna el supervisor.' });
       }
 
       const guardado = await setEstatusJornada(userId, estatus);

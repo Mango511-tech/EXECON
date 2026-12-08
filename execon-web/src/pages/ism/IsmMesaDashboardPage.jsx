@@ -29,7 +29,8 @@ import IsmLayout from '../../layouts/IsmLayout';
 const REFRESCO_MS = 10000;
 const MARCA_NOTA = '[Retroalimentación]:';
 
-// Opciones de estatus del ISM -> grupo con el que las guarda el backend (db/jornada.js)
+// Opciones de estatus del ISM -> grupo con el que las guarda el backend (db/jornada.js).
+// Proyecto y vacaciones los decide el supervisor; el backend se los rechaza al ISM.
 const ACTIVIDADES = [
   ['Available', 'mesa'],
   ['Asistencia en campo', 'campo'],
@@ -39,11 +40,10 @@ const ACTIVIDADES = [
   ['Atención Grupos de Whatsapp', 'mesa'],
   ['Atendiendo Backlog', 'mesa'],
   ['Outbound Calls', 'mesa'],
-  ['Capacitación - Reunión', 'proyecto'],
   ['Idle', 'mesa'],
 ];
 // El sistema también cambia el estatus (al asignar o concluir) y guarda otra etiqueta
-const ACTIVIDAD_POR_ESTATUS = { mesa: 'Available', campo: 'Asistencia en campo', comida: 'Lunch', proyecto: 'Capacitación - Reunión' };
+const ACTIVIDAD_POR_ESTATUS = { mesa: 'Available', campo: 'Asistencia en campo', comida: 'Lunch' };
 
 const panelSx = { ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, overflow: 'hidden' };
 const botonSx = { bgcolor: C.navy, fontWeight: 700, textTransform: 'none', '&:hover': { bgcolor: '#002642' } };
@@ -53,6 +53,14 @@ const vacioSx = { textAlign: 'center', px: 2, py: 5, fontSize: '0.8rem', color: 
 const horaDe = (ms) => new Date(ms).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const fechaCorta = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11, 16)}` : '—');
 const porIniciar = (i) => i.estatus === 'PENDIENTE' || (i.estatus === 'EN ATENCION' && !i.atencion);
+
+// Mismo criterio que ven supervisor y distribuidor
+function estatusVisible({ estatus, entradaMs }, plan) {
+  if (plan === 'VACACIONES') return 'vacaciones';
+  if (estatus !== 'sin_reportar') return estatus;
+  if (entradaMs) return 'terminada';
+  return plan === 'PROYECTO' ? 'proyecto' : estatus;
+}
 
 function getUsuarioId() {
   try {
@@ -96,10 +104,12 @@ const Reloj = memo(function Reloj({ desde, hasta, metaMin }) {
   );
 });
 
-function MiEstatus({ jornada, metaMin, activa, bloqueado, guardando, onCambiar }) {
+function MiEstatus({ jornada, plan, metaMin, activa, bloqueado, guardando, onCambiar }) {
   const tx = useTx();
   const { entradaMs, salidaMs, estatus } = jornada;
   const enTurno = !['sin_reportar', 'vacaciones'].includes(estatus);
+  const visible = estatusVisible(jornada, plan);
+  const delSupervisor = ['proyecto', 'vacaciones'].includes(visible);
   return (
     <Box sx={panelSx}>
       <Box sx={{ px: 2, pt: 1.5, pb: 1.25, borderBottom: `1px solid ${C.track}` }}>
@@ -107,7 +117,7 @@ function MiEstatus({ jornada, metaMin, activa, bloqueado, guardando, onCambiar }
           <Titulo sub={entradaMs ? `${tx('Entrada', 'In')} ${horaDe(entradaMs)}` : tx('Sin entrada hoy', 'No clock-in today')}>
             {tx('Mi jornada', 'My shift')}
           </Titulo>
-          <ChipEstatusIsm estatus={entradaMs && estatus === 'sin_reportar' ? 'terminada' : estatus} />
+          <ChipEstatusIsm estatus={visible} />
         </Stack>
         <Reloj desde={entradaMs} hasta={salidaMs} metaMin={metaMin} />
       </Box>
@@ -117,6 +127,12 @@ function MiEstatus({ jornada, metaMin, activa, bloqueado, guardando, onCambiar }
             ? tx('Concluye tu onsite para cambiar de estatus.', 'Complete your onsite to change status.')
             : enTurno ? tx('Elige qué estás haciendo', 'Choose what you are doing') : entradaMs ? tx('Elige un estatus para reanudar', 'Choose a status to resume') : tx('Elige un estatus para registrar tu entrada', 'Choose a status to clock in')}
         </Typography>
+        {delSupervisor && (
+          <Box sx={{ px: 1, py: 0.75, mb: 0.75, borderRadius: 1.5, border: `1px solid ${ESTATUS_ISM[visible].color}`, bgcolor: ESTATUS_ISM[visible].bg }}>
+            <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: ESTATUS_ISM[visible].color }}>{tx(ESTATUS_ISM[visible].label, ESTATUS_ISM[visible].en)}</Typography>
+            <Typography sx={{ fontSize: '0.68rem', color: C.muted }}>{tx('Lo asigna tu supervisor', 'Set by your supervisor')}</Typography>
+          </Box>
+        )}
         <Stack spacing={0.4}>
           {ACTIVIDADES.map(([nombre, grupo]) => {
             const s = ESTATUS_ISM[grupo];
@@ -524,7 +540,7 @@ export default function IsmMesaDashboardPage() {
 
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '250px minmax(0, 1fr) 240px', xl: '280px minmax(0, 1fr) 290px' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
               <MiEstatus
-                jornada={jornada} metaMin={datos.jornadaMinutos} activa={activa} guardando={cambiando} onCambiar={cambiarEstatus}
+                jornada={jornada} plan={datos.plan} metaMin={datos.jornadaMinutos} activa={activa} guardando={cambiando} onCambiar={cambiarEstatus}
                 bloqueado={enCurso.length > 0 && jornada.estatus === 'campo'}
               />
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, minHeight: 0, order: { xs: -1, lg: 0 } }}>

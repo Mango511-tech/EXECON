@@ -26,15 +26,22 @@ const ACTIVIDADES = {
   'Outbound Calls': 'mesa',
 };
 
+// Los decide el supervisor (Planeación); el ISM no puede ponérselos.
+const ESTATUS_DE_SUPERVISOR = ['proyecto', 'vacaciones'];
+
+function leerEstatus(estatus) {
+  const texto = String(estatus || '').trim();
+  const actividad = Object.keys(ACTIVIDADES).find((k) => k.toLowerCase() === texto.toLowerCase());
+  const clave = actividad ? ACTIVIDADES[actividad] : texto.toLowerCase();
+  return { clave, etiqueta: actividad || ETIQUETAS[clave] };
+}
+
 /**
  * Guarda el estatus del día de un ingeniero en registros_jornada (una fila por ingeniero y día).
  * La vista vw_estatus_actual_ingenieros y el dashboard leen de aquí.
  */
 async function setEstatusJornada(userId, estatus, db = pool) {
-  const texto = String(estatus || '').trim();
-  const actividad = Object.keys(ACTIVIDADES).find((k) => k.toLowerCase() === texto.toLowerCase());
-  const clave = actividad ? ACTIVIDADES[actividad] : texto.toLowerCase();
-  const etiqueta = actividad || ETIQUETAS[clave];
+  const { clave, etiqueta } = leerEstatus(estatus);
   if (!ESTATUS_VALIDOS.includes(clave)) {
     const error = new Error('Estatus de actividad no válido.');
     error.status = 400;
@@ -68,4 +75,4 @@ async function setEstatusJornada(userId, estatus, db = pool) {
   return clave;
 }
 
-module.exports = { setEstatusJornada, ESTATUS_VALIDOS, ACTIVIDADES };
+module.exports = { setEstatusJornada, leerEstatus, ESTATUS_DE_SUPERVISOR, ESTATUS_VALIDOS, ACTIVIDADES };

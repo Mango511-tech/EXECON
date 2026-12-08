@@ -77,7 +77,7 @@ router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA'), async (req, res
   try {
     const yo = [req.usuario.id];
     const apoyo = await sqlApoyo();
-    const [jornada, incidentes, cola, semana, tramos, posicion, turno] = await Promise.all([
+    const [jornada, incidentes, cola, semana, tramos, posicion, turno, plan] = await Promise.all([
       pool.query(
         `SELECT estatus, estatus_actual AS etiqueta,
                 (EXTRACT(EPOCH FROM ((fecha + hora_entrada) AT TIME ZONE current_setting('TimeZone'))) * 1000)::float8 AS "entradaMs",
@@ -125,6 +125,11 @@ router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA'), async (req, res
             AND CURRENT_DATE BETWEEN a.fecha_inicio AND COALESCE(a.fecha_fin, CURRENT_DATE)
           ORDER BY a.fecha_inicio DESC, a.id DESC
           LIMIT 1`, yo),
+      pool.query(
+        `SELECT tipo FROM public.planeacion_eventos
+          WHERE id_usuario = $1 AND CURRENT_DATE BETWEEN fecha_inicio AND fecha_fin
+          ORDER BY (tipo = 'VACACIONES') DESC
+          LIMIT 1`, yo),
     ]);
 
     const p = posicion.rows[0];
@@ -162,6 +167,7 @@ router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA'), async (req, res
       success: true,
       data: {
         jornada: jornada.rows[0] || { estatus: 'sin_reportar', etiqueta: 'Offline', entradaMs: null, salidaMs: null },
+        plan: plan.rows[0]?.tipo || null, // vacaciones o proyecto puestos por el supervisor en Planeación
         jornadaMinutos: JORNADA_MINUTOS,
         ahoraMs: Date.now(),
         incidentes: incidentes.rows,
