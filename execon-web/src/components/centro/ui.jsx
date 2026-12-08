@@ -80,7 +80,7 @@ export function Kpi({ label, value, extra, color, serie, serieTitulo, foot, foot
           {extra && <Typography noWrap sx={{ color: C.faint, fontSize: '0.78rem', fontWeight: 600 }}>{extra}</Typography>}
         </Stack>
         <Box sx={{ display: { xs: 'none', sm: 'block' }, flex: 1, minWidth: 0, maxWidth: 88 }}>
-          <Sparkline serie={serie} color={color} titulo={serieTitulo} />
+          {serie !== undefined && <Sparkline serie={serie} color={color} titulo={serieTitulo} />}
         </Box>
       </Stack>
       <Typography noWrap sx={{ mt: 0.7, color: footColor || C.muted, fontSize: '0.7rem', fontWeight: 500 }}>{foot}</Typography>

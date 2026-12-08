@@ -182,7 +182,7 @@ const botonSx = { bgcolor: C.navy, borderRadius: 2, textTransform: 'none', fontW
 const campoSx = { '& .MuiOutlinedInput-root': { borderRadius: 2 } };
 
 // Línea de tiempo de solo lectura con las horas guardadas en la BD
-function LineaTiempo({ incidente }) {
+export function LineaTiempo({ incidente }) {
   const tx = useTx();
   const { preferences } = usePreferences();
   const formato = new Intl.DateTimeFormat(preferences?.idioma === 'en-US' ? 'en-US' : 'es-MX', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

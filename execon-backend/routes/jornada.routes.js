@@ -3,6 +3,7 @@ const pool = require('../db/pool');
 const verificarToken = require('../middleware/auth');
 const { permitirRoles } = require('../middleware/auth');
 const { ACTIVIDADES } = require('../db/jornada');
+const { sqlApoyo } = require('../db/apoyo');
 
 const router = express.Router();
 const JORNADA_MINUTOS = 9 * 60;
@@ -32,6 +33,147 @@ router.get('/mia', verificarToken, permitirRoles('ISM/MESA', 'supervisor', 'admi
   } catch (error) {
     console.error('Error al consultar mi jornada:', error);
     return res.status(500).json({ success: false, message: 'No fue posible consultar tu jornada.' });
+  }
+});
+
+/* GET /api/jornada/mi-dia
+   Todo lo que necesita la pantalla del ISM/MESA, solo con sus propios datos:
+   jornada, incidentes (abiertos y cerrados de 30 días), cola abierta, turno de hoy,
+   cambios de estatus de hoy y resumen de 7 días. */
+const SIN_TABLA = (error) => {
+  if (error.code === '42P01') return { rows: [] }; // falta la migración 003 o 004
+  throw error;
+};
+const hhmm = (t) => (t ? String(t).slice(0, 5) : null);
+
+const SQL_INCIDENTE = `
+  SELECT i.id,
+         COALESCE(NULLIF(TRIM(i.folio), ''), 'INC-' || i.id) AS folio,
+         COALESCE(NULLIF(TRIM(i.resumen), ''), NULLIF(TRIM(i.descripcion), ''), 'Sin resumen') AS resumen,
+         i.descripcion,
+         COALESCE(NULLIF(UPPER(TRIM(i.prioridad)), ''), 'P3') AS prioridad,
+         NULLIF(TRIM(i.nombre_sitio), '') AS sitio,
+         NULLIF(TRIM(i.plaza), '') AS plaza,
+         NULLIF(TRIM(COALESCE(i.compania, i.cliente_nombre)), '') AS cliente,
+         e.estatus,
+         TO_CHAR(i.creado_en, 'YYYY-MM-DD"T"HH24:MI') AS creado,
+         TO_CHAR(i.inicio_atencion, 'YYYY-MM-DD"T"HH24:MI') AS atencion,
+         TO_CHAR(i.finalizado_en, 'YYYY-MM-DD"T"HH24:MI') AS finalizado,
+         CASE WHEN e.estatus = 'FINALIZADO' THEN i.duracion_minutos END AS "duracionMin",
+         CASE WHEN e.estatus <> 'FINALIZADO' THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - i.creado_en)) / 60))::int END AS "minutosAbierto",
+         CASE WHEN e.estatus = 'EN ATENCION' THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - i.inicio_atencion)) / 60))::int END AS "minutosAtencion",
+         ism.nombre_completo AS ingeniero,
+         cre.nombre_completo AS "creadoPor"`;
+const FROM_INCIDENTE = `
+    FROM public.incidentes i
+    CROSS JOIN LATERAL (SELECT CASE
+      WHEN UPPER(TRIM(COALESCE(i.estatus, ''))) = 'FINALIZADO' THEN 'FINALIZADO'
+      WHEN UPPER(TRIM(COALESCE(i.estatus, ''))) IN ('EN ATENCION', 'EN ATENCIÓN', 'ASIGNADO') THEN 'EN ATENCION'
+      ELSE 'PENDIENTE' END AS estatus) e
+    LEFT JOIN public.usuarios ism ON ism.id = i.id_ism_asignado
+    LEFT JOIN public.usuarios cre ON cre.id = i.creado_por`;
+
+router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA'), async (req, res) => {
+  try {
+    const yo = [req.usuario.id];
+    const apoyo = await sqlApoyo();
+    const [jornada, incidentes, cola, semana, tramos, posicion, turno] = await Promise.all([
+      pool.query(
+        `SELECT estatus, estatus_actual AS etiqueta,
+                (EXTRACT(EPOCH FROM ((fecha + hora_entrada) AT TIME ZONE current_setting('TimeZone'))) * 1000)::float8 AS "entradaMs",
+                (EXTRACT(EPOCH FROM ((fecha + hora_salida) AT TIME ZONE current_setting('TimeZone'))) * 1000)::float8 AS "salidaMs"
+           FROM public.registros_jornada
+          WHERE id_ingeniero = $1 AND fecha = CURRENT_DATE`, yo),
+      pool.query(
+        `${SQL_INCIDENTE}, ${apoyo.columnas} ${FROM_INCIDENTE} ${apoyo.join}
+          WHERE i.id_ism_asignado = $1
+            AND (e.estatus <> 'FINALIZADO' OR COALESCE(i.finalizado_en, i.creado_en) >= CURRENT_DATE - 30)
+          ORDER BY (e.estatus = 'FINALIZADO'), (i.inicio_atencion IS NULL), i.finalizado_en DESC NULLS LAST, i.prioridad, i.creado_en
+          LIMIT 200`, yo),
+      pool.query(
+        `${SQL_INCIDENTE} ${FROM_INCIDENTE}
+          WHERE e.estatus <> 'FINALIZADO' AND i.id_ism_asignado IS DISTINCT FROM $1
+          ORDER BY (e.estatus = 'EN ATENCION'), i.prioridad, i.creado_en
+          LIMIT 200`, yo),
+      pool.query(
+        `SELECT TO_CHAR(d, 'YYYY-MM-DD') AS fecha, COUNT(i.id)::int AS cerrados, ROUND(AVG(i.duracion_minutos))::int AS duracion
+           FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, INTERVAL '1 day') d
+           LEFT JOIN public.incidentes i
+             ON i.id_ism_asignado = $1 AND UPPER(TRIM(i.estatus)) = 'FINALIZADO' AND i.finalizado_en::date = d::date
+          GROUP BY d ORDER BY d`, yo),
+      pool.query(
+        `SELECT estatus, (EXTRACT(EPOCH FROM desde) * 1000)::float8 AS "desdeMs"
+           FROM public.historial_estatus
+          WHERE id_ingeniero = $1 AND desde >= CURRENT_DATE
+          ORDER BY desde, id`, yo).catch(SIN_TABLA),
+      pool.query(
+        `SELECT p.id, p.numero, eq.nombre AS equipo, p.comida_inicio, p.comida_fin, h.hora_inicio, h.hora_fin
+           FROM public.rotacion_asignaciones a
+           JOIN public.rotacion_periodos per ON per.id = a.id_periodo
+            AND CURRENT_DATE BETWEEN per.fecha_inicio AND COALESCE(per.fecha_fin, CURRENT_DATE)
+           JOIN public.posiciones_turno p ON p.id = a.id_posicion
+           JOIN public.equipos_turno eq ON eq.id = p.id_equipo AND eq.activo
+           LEFT JOIN public.posicion_horarios h ON h.id_posicion = p.id AND h.dia_semana = EXTRACT(ISODOW FROM CURRENT_DATE)
+          WHERE a.id_usuario = $1
+          ORDER BY (h.id IS NULL), per.fecha_inicio DESC
+          LIMIT 1`, yo).catch(SIN_TABLA),
+      pool.query(
+        `SELECT t.nombre, t.hora_inicio, t.hora_fin, EXTRACT(ISODOW FROM CURRENT_DATE)::int = ANY (t.dias_semana) AS "trabajaHoy"
+           FROM public.asignaciones_turno a
+           JOIN public.turnos t ON t.id = a.id_turno
+          WHERE a.id_ingeniero = $1 AND COALESCE(a.cancelada, FALSE) = FALSE
+            AND CURRENT_DATE BETWEEN a.fecha_inicio AND COALESCE(a.fecha_fin, CURRENT_DATE)
+          ORDER BY a.fecha_inicio DESC, a.id DESC
+          LIMIT 1`, yo),
+    ]);
+
+    const p = posicion.rows[0];
+    const t = turno.rows[0];
+    let miTurno = null;
+    if (p) {
+      const actividades = p.hora_inicio
+        ? (await pool.query(
+          `SELECT canal, hora_inicio, hora_fin FROM public.actividades_turno
+            WHERE id_posicion = $1 AND dia_semana = EXTRACT(ISODOW FROM CURRENT_DATE)
+            ORDER BY hora_inicio, orden_canal`, [p.id])).rows
+        : [];
+      miTurno = {
+        nombre: p.equipo,
+        posicion: p.numero,
+        inicio: hhmm(p.hora_inicio),
+        fin: hhmm(p.hora_fin),
+        comidaInicio: hhmm(p.comida_inicio),
+        comidaFin: hhmm(p.comida_fin),
+        actividades: actividades.map((a) => ({ canal: a.canal, inicio: hhmm(a.hora_inicio), fin: hhmm(a.hora_fin) })),
+      };
+    } else if (t) {
+      miTurno = {
+        nombre: t.nombre,
+        posicion: null,
+        inicio: t.trabajaHoy ? hhmm(t.hora_inicio) : null,
+        fin: t.trabajaHoy ? hhmm(t.hora_fin) : null,
+        comidaInicio: null,
+        comidaFin: null,
+        actividades: [],
+      };
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        jornada: jornada.rows[0] || { estatus: 'sin_reportar', etiqueta: 'Offline', entradaMs: null, salidaMs: null },
+        jornadaMinutos: JORNADA_MINUTOS,
+        ahoraMs: Date.now(),
+        incidentes: incidentes.rows,
+        cola: cola.rows,
+        semana: semana.rows,
+        tramos: tramos.rows,
+        turno: miTurno,
+      },
+    });
+  } catch (error) {
+    console.error('Error en /api/jornada/mi-dia:', error);
+    return res.status(500).json({ success: false, message: 'No fue posible consultar tu día.' });
   }
 });
 

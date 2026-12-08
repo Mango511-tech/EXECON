@@ -1,670 +1,554 @@
-import {
-  AccessTimeOutlined,
-  EmailOutlined,
-  GroupsOutlined,
-  LocationOnOutlined,
-  PhoneOutlined,
-  RestaurantOutlined,
-  ScheduleOutlined,
-} from '@mui/icons-material';
-
+import { CheckCircleOutlined, CloseOutlined, ErrorOutlineOutlined, PlaceOutlined, PlayArrowOutlined, RefreshOutlined } from '@mui/icons-material';
 import {
   Alert,
-  Avatar,
   Box,
   Button,
-  Card,
-  CardContent,
-  Chip,
+  CircularProgress,
   Dialog,
-  MenuItem,
-  Select,
   DialogActions,
   DialogContent,
   DialogTitle,
-  CircularProgress,
-  LinearProgress,
-  Paper,
+  IconButton,
+  Snackbar,
   Stack,
-  Tab,
-  Tabs,
   TextField,
+  Tooltip,
   Typography,
 } from '@mui/material';
+import { memo, useCallback, useEffect, useState } from 'react';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import api from '../../api/client';
+import { ChipEstatusInc, ChipEstatusIsm, LineaTiempo } from '../../components/centro/incidentes';
+import { ESTATUS_ISM, ubicacionDe } from '../../components/centro/incidentesUtil';
+import { C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
+import { ChipPrioridad, Etiqueta, HaceCuanto, Kpi, Titulo } from '../../components/centro/ui';
 import usePolling from '../../hooks/usePolling';
+import useTx from '../../hooks/useTx';
 import IsmLayout from '../../layouts/IsmLayout';
-import { usePreferences } from '../../context/PreferencesContext';
-import StatusSummaryCards from '../../components/StatusSummaryCards';
 
-const API_URL = (
-  import.meta.env.VITE_API_URL || 'http://localhost:3000/api'
-).replace(/\/+$/, '');
+const REFRESCO_MS = 10000;
+const MARCA_NOTA = '[Retroalimentación]:';
 
-const JORNADA_MINUTOS = 9 * 60;
-
-// Opciones del selector de estatus del ISM (el backend las agrupa en mesa / campo / comida / proyecto / sin reportar)
+// Opciones de estatus del ISM -> grupo con el que las guarda el backend (db/jornada.js)
 const ACTIVIDADES = [
-  'Offline',
-  'Available',
-  'Lunch',
-  'Break',
-  'Asistencia en campo',
-  'Atención Grupos de Whatsapp',
-  'Atención Correo',
-  'Atendiendo Backlog',
-  'Capacitación - Reunión',
-  'Idle',
-  'Outbound Calls',
+  ['Available', 'mesa'],
+  ['Asistencia en campo', 'campo'],
+  ['Lunch', 'comida'],
+  ['Break', 'comida'],
+  ['Atención Correo', 'mesa'],
+  ['Atención Grupos de Whatsapp', 'mesa'],
+  ['Atendiendo Backlog', 'mesa'],
+  ['Outbound Calls', 'mesa'],
+  ['Capacitación - Reunión', 'proyecto'],
+  ['Idle', 'mesa'],
 ];
+// El sistema también cambia el estatus (al asignar o concluir) y guarda otra etiqueta
+const ACTIVIDAD_POR_ESTATUS = { mesa: 'Available', campo: 'Asistencia en campo', comida: 'Lunch', proyecto: 'Capacitación - Reunión' };
 
-const ACTIVIDAD_POR_ESTATUS = {
-  mesa: 'Available',
-  campo: 'Asistencia en campo',
-  comida: 'Lunch',
-  proyecto: 'Capacitación - Reunión',
-  sin_reportar: 'Offline',
-  vacaciones: 'Offline',
-};
+const panelSx = { ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, overflow: 'hidden' };
+const botonSx = { bgcolor: C.navy, fontWeight: 700, textTransform: 'none', '&:hover': { bgcolor: '#002642' } };
+const concluirSx = { ...botonSx, bgcolor: C.greenText, '&:hover': { bgcolor: '#0A5F34' } };
+const vacioSx = { textAlign: 'center', px: 2, py: 5, fontSize: '0.8rem', color: C.muted };
 
-async function updateActivityStatus(userId, status, failureMessage) {
-  const token = localStorage.getItem('execon_token');
-  if (!token || !userId) throw new Error(failureMessage);
-  const response = await fetch(`${API_URL}/usuarios/${userId}/estatus-actividad`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ estatus: status }),
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(result.message || failureMessage);
+const horaDe = (ms) => new Date(ms).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const fechaCorta = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11, 16)}` : '—');
+const porIniciar = (i) => i.estatus === 'PENDIENTE' || (i.estatus === 'EN ATENCION' && !i.atencion);
+
+function getUsuarioId() {
+  try {
+    return JSON.parse(localStorage.getItem('execon_usuario') || 'null')?.id;
+  } catch {
+    return null;
   }
 }
 
-function formatSeconds(totalSecs) {
-  const h = Math.floor(totalSecs / 3600);
-  const m = Math.floor((totalSecs % 3600) / 60);
-  const s = totalSecs % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+// Reloj aislado: solo este texto se redibuja cada segundo
+const Reloj = memo(function Reloj({ desde, hasta, metaMin }) {
+  const tx = useTx();
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    if (!desde || hasta) return undefined;
+    const id = setInterval(() => { if (!document.hidden) setAhora(Date.now()); }, 1000);
+    return () => clearInterval(id);
+  }, [desde, hasta]);
+  const s = desde ? Math.max(0, Math.floor(((hasta || ahora) - desde) / 1000)) : 0;
+  const dos = (n) => String(n).padStart(2, '0');
+  const pct = Math.min(100, Math.round((s / 60 / metaMin) * 100));
+  const faltan = metaMin - Math.floor(s / 60);
+  return (
+    <Box>
+      <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between', mt: 1 }}>
+        <Typography sx={{ fontFamily: MONO, fontSize: '1.55rem', fontWeight: 800, lineHeight: 1.1, color: desde ? C.text : C.faint }}>
+          {dos(Math.floor(s / 3600))}:{dos(Math.floor(s / 60) % 60)}:{dos(s % 60)}
+        </Typography>
+        <Typography sx={{ fontSize: '0.74rem', fontWeight: 700, color: C.muted }}>{pct}%</Typography>
+      </Stack>
+      <Box sx={{ height: 6, borderRadius: 3, bgcolor: C.track, overflow: 'hidden', mt: 0.9 }}>
+        <Box sx={{ width: `${pct}%`, height: '100%', bgcolor: C.green }} />
+      </Box>
+      <Typography sx={{ fontSize: '0.69rem', color: C.muted, mt: 0.6 }}>
+        {hasta && `${tx('Salida', 'Out')} ${horaDe(hasta)} · `}
+        {faltan > 0
+          ? tx(`Faltan ${minutosTexto(faltan)} de ${metaMin / 60} h`, `${minutosTexto(faltan)} left of ${metaMin / 60} h`)
+          : tx(`Jornada de ${metaMin / 60} h cumplida`, `${metaMin / 60} h shift completed`)}
+      </Typography>
+    </Box>
+  );
+});
+
+function MiEstatus({ jornada, metaMin, activa, bloqueado, guardando, onCambiar }) {
+  const tx = useTx();
+  const { entradaMs, salidaMs, estatus } = jornada;
+  const enTurno = !['sin_reportar', 'vacaciones'].includes(estatus);
+  return (
+    <Box sx={panelSx}>
+      <Box sx={{ px: 2, pt: 1.5, pb: 1.25, borderBottom: `1px solid ${C.track}` }}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+          <Titulo sub={entradaMs ? `${tx('Entrada', 'In')} ${horaDe(entradaMs)}` : tx('Sin entrada hoy', 'No clock-in today')}>
+            {tx('Mi jornada', 'My shift')}
+          </Titulo>
+          <ChipEstatusIsm estatus={entradaMs && estatus === 'sin_reportar' ? 'terminada' : estatus} />
+        </Stack>
+        <Reloj desde={entradaMs} hasta={salidaMs} metaMin={metaMin} />
+      </Box>
+      <Box sx={{ px: 1.25, py: 1.25, flex: 1, minHeight: 0, overflow: 'auto' }}>
+        <Typography sx={{ px: 0.75, pb: 0.75, fontSize: '0.7rem', color: bloqueado ? '#B45309' : C.muted }}>
+          {bloqueado
+            ? tx('Concluye tu onsite para cambiar de estatus.', 'Complete your onsite to change status.')
+            : enTurno ? tx('Elige qué estás haciendo', 'Choose what you are doing') : entradaMs ? tx('Elige un estatus para reanudar', 'Choose a status to resume') : tx('Elige un estatus para registrar tu entrada', 'Choose a status to clock in')}
+        </Typography>
+        <Stack spacing={0.4}>
+          {ACTIVIDADES.map(([nombre, grupo]) => {
+            const s = ESTATUS_ISM[grupo];
+            const elegida = activa === nombre;
+            return (
+              <Box
+                key={nombre} component="button" type="button" aria-pressed={elegida}
+                disabled={bloqueado || Boolean(guardando) || elegida} onClick={() => onCambiar(nombre)}
+                sx={{
+                  display: 'flex', alignItems: 'center', gap: 1, width: '100%', minHeight: { xs: 40, lg: 30 }, px: 1, borderRadius: 1.5, font: 'inherit', textAlign: 'left', cursor: 'pointer',
+                  border: `1px solid ${elegida ? s.color : 'transparent'}`, bgcolor: elegida ? s.bg : 'transparent', color: elegida ? s.color : C.secondary,
+                  fontSize: '0.78rem', fontWeight: elegida ? 700 : 500,
+                  '&:hover:not(:disabled)': { bgcolor: C.soft, borderColor: C.border },
+                  '&:disabled': { cursor: 'default', opacity: elegida ? 1 : 0.5 },
+                }}
+              >
+                <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: s.color, flexShrink: 0 }} />
+                <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nombre}</Box>
+                {guardando === nombre && <CircularProgress size={12} color="inherit" />}
+                {elegida && <CheckCircleOutlined sx={{ fontSize: 15 }} />}
+              </Box>
+            );
+          })}
+        </Stack>
+      </Box>
+      <Box sx={{ px: 1.5, pb: 1.5 }}>
+        <Button
+          fullWidth size="small" variant="outlined" disabled={!enTurno || bloqueado || Boolean(guardando)} onClick={() => onCambiar('Offline')}
+          sx={{ height: 32, textTransform: 'none', fontWeight: 700, fontSize: '0.76rem', color: C.redText, borderColor: '#F3C6C6', '&:hover': { borderColor: C.red, bgcolor: '#FEF2F2' } }}
+        >
+          {tx('Offline · terminar jornada', 'Offline · end shift')}
+        </Button>
+      </Box>
+    </Box>
+  );
 }
 
-function formatMinutes(minutes) {
-  const m = Math.max(0, Math.round(Number(minutes) || 0));
-  const h = Math.floor(m / 60);
-  const rem = m % 60;
-  return h > 0 ? `${h}h ${rem}m` : `${rem}m`;
+function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
+  const tx = useTx();
+  if (!incidente) {
+    return (
+      <Stack direction="row" spacing={1.5} sx={{ ...cardSx, px: 2, py: 2, alignItems: 'center', flexShrink: 0 }}>
+        <CheckCircleOutlined sx={{ color: C.green, fontSize: 26 }} />
+        <Titulo sub={tx('Cuando te asignen uno aparecerá aquí.', 'New assignments will appear here.')}>{tx('No tienes onsites en curso', 'You have no active onsite')}</Titulo>
+      </Stack>
+    );
+  }
+  const i = incidente;
+  const nuevo = porIniciar(i);
+  return (
+    <Box sx={{ ...cardSx, flexShrink: 0, px: 2, py: 1.5, borderLeft: `4px solid ${(PRIORIDAD[i.prioridad] || PRIORIDAD.P3).color}` }}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
+        <Box sx={{ minWidth: 0 }}>
+          <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Etiqueta color={nuevo ? C.orangeDark : C.purple}>{nuevo ? tx('Por iniciar', 'Not started') : tx('Onsite en curso', 'Onsite in progress')}</Etiqueta>
+            <Typography sx={{ fontFamily: MONO, fontSize: '0.84rem', fontWeight: 800, color: C.blue }}>{i.folio}</Typography>
+            <ChipPrioridad prioridad={i.prioridad} />
+          </Stack>
+          <Typography title={i.resumen} sx={{ fontSize: '1rem', fontWeight: 700, color: C.text, mt: 0.5, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{i.resumen}</Typography>
+          <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mt: 0.5, color: C.muted }}>
+            <PlaceOutlined sx={{ fontSize: 15 }} />
+            <Typography noWrap sx={{ fontSize: '0.76rem', color: C.secondary }}>{[ubicacionDe(i, tx), i.cliente].filter(Boolean).join(' · ')}</Typography>
+          </Stack>
+        </Box>
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+          <Box sx={{ textAlign: { sm: 'right' } }}>
+            <Etiqueta>{nuevo ? tx('Abierto', 'Open') : tx('En atención', 'In progress')}</Etiqueta>
+            <Typography sx={{ fontSize: '1.05rem', fontWeight: 800, color: C.text, whiteSpace: 'nowrap' }}>{minutosTexto(nuevo ? i.minutosAbierto : i.minutosAtencion)}</Typography>
+          </Box>
+          {nuevo ? (
+            <Button variant="contained" disableElevation disabled={guardando} startIcon={<PlayArrowOutlined />} onClick={() => onIniciar(i)} sx={botonSx}>{tx('Iniciar atención', 'Start work')}</Button>
+          ) : (
+            <Button variant="contained" disableElevation startIcon={<CheckCircleOutlined />} onClick={() => onAbrir(i)} sx={concluirSx}>{tx('Concluir', 'Complete')}</Button>
+          )}
+        </Stack>
+      </Stack>
+    </Box>
+  );
 }
 
-function getLocalizedStatus(status, isEnglish) {
-  const normalized = String(status || '').toUpperCase().replace(/[\s_-]+/g, '');
-  if (normalized === 'ENATENCION') return isEnglish ? 'In progress' : 'En atención';
-  if (normalized === 'PENDIENTE') return isEnglish ? 'Pending' : 'Pendiente';
-  if (normalized === 'FINALIZADO') return isEnglish ? 'Completed' : 'Finalizado';
-  return status || (isEnglish ? 'Pending' : 'Pendiente');
+function Tabla({ abiertos, cerrados, cola, onVer }) {
+  const tx = useTx();
+  const [vista, setVista] = useState('abiertos');
+  const vistas = [
+    ['abiertos', tx('Asignados a mí', 'Assigned to me'), abiertos, tx('No tienes incidentes asignados.', 'You have no assigned incidents.')],
+    ['cerrados', tx('Mi historial', 'My history'), cerrados, tx('No has concluido incidentes en los últimos 30 días.', 'No incidents completed in the last 30 days.')],
+    ['cola', tx('Cola general', 'All open'), cola, tx('No hay más incidentes abiertos.', 'No other open incidents.')],
+  ];
+  const [, , filas, vacio] = vistas.find(([k]) => k === vista);
+  const historial = vista === 'cerrados';
+  const ancho = { display: { xs: 'none', md: 'table-cell' } };
+  const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: 1.25, py: 0.8, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
+  const td = { px: 1.25, py: 0.95, borderBottom: `1px solid ${C.track}`, whiteSpace: 'nowrap', fontSize: '0.77rem', color: C.secondary };
+  return (
+    <Box sx={{ ...panelSx, flex: 1 }}>
+      <Stack direction="row" useFlexGap sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', gap: 1 }}>
+        <Titulo sub={historial ? tx('Últimos 30 días', 'Last 30 days') : vista === 'cola' ? tx('Solo consulta', 'Read only') : tx('Clic para ver el detalle', 'Click for details')}>{tx('Incidentes', 'Incidents')}</Titulo>
+        <Box sx={{ flex: 1 }} />
+        <Stack direction="row" sx={{ bgcolor: '#F1F4F8', borderRadius: 2, p: 0.4 }}>
+          {vistas.map(([k, l, lista]) => (
+            <Box key={k} component="button" type="button" aria-pressed={vista === k} onClick={() => setVista(k)}
+              sx={{ border: 0, cursor: 'pointer', font: 'inherit', px: 1.1, minHeight: 26, borderRadius: 1.5, fontSize: '0.74rem', fontWeight: 600, bgcolor: vista === k ? '#FFFFFF' : 'transparent', color: vista === k ? C.navy : C.muted, boxShadow: vista === k ? '0 1px 2px rgba(15,23,42,.12)' : 'none' }}>
+              {l} {lista.length}
+            </Box>
+          ))}
+        </Stack>
+      </Stack>
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', maxHeight: { xs: 420, lg: 'none' } }}>
+        <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              <Box component="th" sx={th}>{tx('Folio', 'Ticket')}</Box>
+              <Box component="th" sx={th}>{tx('Incidente', 'Incident')}</Box>
+              {vista === 'cola' && <Box component="th" sx={{ ...th, ...ancho }}>ISM/MESA</Box>}
+              {historial && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Inicio', 'Start')}</Box>}
+              {historial && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Fin', 'End')}</Box>}
+              {vista === 'abiertos' && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Estatus', 'Status')}</Box>}
+              <Box component="th" sx={th}>{historial ? tx('Duración', 'Duration') : tx('Abierto', 'Open')}</Box>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((i) => (
+              <Box component="tr" key={i.id} onClick={() => onVer(i)} sx={{ cursor: 'pointer', '&:hover td': { bgcolor: C.soft } }}>
+                <Box component="td" sx={td}>
+                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={0.75} sx={{ alignItems: { xs: 'flex-start', sm: 'center' } }}>
+                    <Box component="button" type="button" title={tx('Ver detalle', 'View details')} sx={{ border: 0, p: 0, bgcolor: 'transparent', cursor: 'pointer', fontFamily: MONO, fontSize: '0.74rem', fontWeight: 700, color: C.blue }}>{i.folio}</Box>
+                    <ChipPrioridad prioridad={i.prioridad} />
+                  </Stack>
+                </Box>
+                <Box component="td" sx={{ ...td, width: '100%', maxWidth: 0 }}>
+                  <Typography noWrap title={i.resumen} sx={{ fontSize: '0.79rem', fontWeight: 600, color: C.text }}>{i.resumen}</Typography>
+                  <Typography noWrap sx={{ fontSize: '0.69rem', color: C.muted }}>{[ubicacionDe(i, tx), i.cliente].filter(Boolean).join(' · ')}</Typography>
+                </Box>
+                {vista === 'cola' && <Box component="td" sx={{ ...td, ...ancho, maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.ingeniero || tx('Sin asignar', 'Unassigned')}</Box>}
+                {historial && <Box component="td" sx={{ ...td, ...ancho }}>{fechaCorta(i.atencion)}</Box>}
+                {historial && <Box component="td" sx={{ ...td, ...ancho }}>{fechaCorta(i.finalizado)}</Box>}
+                {vista === 'abiertos' && (
+                  <Box component="td" sx={{ ...td, ...ancho }}>
+                    {porIniciar(i) ? <Box component="span" sx={{ px: 1, py: 0.4, borderRadius: 999, bgcolor: '#FDF3E3', color: C.orangeDark, fontSize: '0.7rem', fontWeight: 600 }}>{tx('Por iniciar', 'Not started')}</Box> : <ChipEstatusInc estatus={i.estatus} />}
+                  </Box>
+                )}
+                <Box component="td" sx={{ ...td, fontWeight: 700, color: C.text }}>{minutosTexto(historial ? i.duracionMin : i.minutosAbierto)}</Box>
+              </Box>
+            ))}
+          </tbody>
+        </Box>
+        {filas.length === 0 && <Typography sx={vacioSx}>{vacio}</Typography>}
+      </Box>
+    </Box>
+  );
 }
+
+function MiTurno({ turno }) {
+  const tx = useTx();
+  return (
+    <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
+      <Titulo sub={turno ? [turno.nombre, turno.posicion && `${tx('Posición', 'Position')} ${turno.posicion}`].filter(Boolean).join(' · ') : tx('Sin turno asignado', 'No shift assigned')}>
+        {tx('Mi turno de hoy', "Today's shift")}
+      </Titulo>
+      {turno && (
+        <Typography sx={{ fontSize: turno.inicio ? '1.25rem' : '0.9rem', fontWeight: 800, color: C.text, mt: 0.75 }}>
+          {turno.inicio ? `${turno.inicio} – ${turno.fin}` : tx('Hoy descansas', 'Day off')}
+        </Typography>
+      )}
+      {turno?.inicio && turno.comidaInicio && (
+        <Typography sx={{ fontSize: '0.73rem', color: C.orangeDark, fontWeight: 600 }}>{tx('Comida', 'Lunch')} {turno.comidaInicio} – {turno.comidaFin}</Typography>
+      )}
+      {turno?.actividades.length > 0 && (
+        <Stack spacing={0.6} sx={{ mt: 1, pt: 1, borderTop: `1px solid ${C.track}` }}>
+          {turno.actividades.map((a) => (
+            <Stack key={`${a.canal}${a.inicio}`} direction="row" spacing={1} sx={{ justifyContent: 'space-between' }}>
+              <Typography noWrap title={a.canal} sx={{ fontSize: '0.74rem', color: C.secondary }}>{a.canal}</Typography>
+              <Typography noWrap sx={{ fontSize: '0.72rem', color: C.muted, flexShrink: 0 }}>{a.inicio}–{a.fin}</Typography>
+            </Stack>
+          ))}
+        </Stack>
+      )}
+    </Box>
+  );
+}
+
+// Tiempo en cada estatus de hoy, con los cambios guardados en la BD
+function MiDia({ tramos, ahoraMs }) {
+  const tx = useTx();
+  const partes = tramos
+    .map((t, n) => ({ ...t, hastaMs: tramos[n + 1]?.desdeMs ?? ahoraMs }))
+    .filter((t) => ESTATUS_ISM[t.estatus] && t.estatus !== 'sin_reportar' && t.hastaMs > t.desdeMs);
+  const total = partes.reduce((a, t) => a + t.hastaMs - t.desdeMs, 0);
+  const suma = {};
+  partes.forEach((t) => { suma[t.estatus] = (suma[t.estatus] || 0) + t.hastaMs - t.desdeMs; });
+  return (
+    <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
+      <Titulo sub={tx('Tiempo en cada estatus', 'Time in each status')}>{tx('Mi día', 'My day')}</Titulo>
+      {total === 0 ? (
+        <Typography sx={{ fontSize: '0.76rem', color: C.muted, mt: 1 }}>{tx('Aún sin actividad hoy.', 'No activity yet today.')}</Typography>
+      ) : (
+        <>
+          <Box sx={{ display: 'flex', height: 12, borderRadius: 1, overflow: 'hidden', mt: 1.25, bgcolor: C.track }}>
+            {partes.map((t) => (
+              <Tooltip key={t.desdeMs} title={`${tx(ESTATUS_ISM[t.estatus].label, ESTATUS_ISM[t.estatus].en)} · ${horaDe(t.desdeMs)}–${horaDe(t.hastaMs)}`}>
+                <Box sx={{ width: `${((t.hastaMs - t.desdeMs) / total) * 100}%`, bgcolor: ESTATUS_ISM[t.estatus].color }} />
+              </Tooltip>
+            ))}
+          </Box>
+          <Stack spacing={0.6} sx={{ mt: 1.1 }}>
+            {Object.entries(suma).sort((a, b) => b[1] - a[1]).map(([k, ms]) => (
+              <Stack key={k} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                <Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: ESTATUS_ISM[k].color }} />
+                <Typography sx={{ fontSize: '0.74rem', color: C.secondary, flex: 1 }}>{tx(ESTATUS_ISM[k].label, ESTATUS_ISM[k].en)}</Typography>
+                <Typography sx={{ fontSize: '0.76rem', fontWeight: 700, color: C.text }}>{minutosTexto(Math.floor(ms / 60000))}</Typography>
+              </Stack>
+            ))}
+          </Stack>
+        </>
+      )}
+    </Box>
+  );
+}
+
+// Pop-up con el mismo formato del supervisor. Montar solo mientras está abierto.
+function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
+  const tx = useTx();
+  const [nota, setNota] = useState('');
+  const [texto, ...notas] = String(i.descripcion || '').split(MARCA_NOTA).map((p) => p.trim());
+  const editable = mio && i.estatus !== 'FINALIZADO';
+  const dato = (l, v) => (
+    <Box sx={{ minWidth: 0 }}>
+      <Etiqueta>{l}</Etiqueta>
+      <Typography sx={{ fontSize: '0.85rem', color: C.text, mt: 0.3 }}>{v || '—'}</Typography>
+    </Box>
+  );
+  return (
+    <Dialog open onClose={guardando ? undefined : onClose} maxWidth="sm" fullWidth slotProps={{ paper: { sx: { borderRadius: 2.5, p: { xs: 0, sm: 1 } } } }}>
+      <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: '1.05rem', color: C.text }}>
+        {tx('Detalle del incidente', 'Incident details')}
+        <IconButton size="small" disabled={guardando} onClick={onClose} aria-label={tx('Cerrar', 'Close')}><CloseOutlined fontSize="small" /></IconButton>
+      </DialogTitle>
+      <DialogContent dividers sx={{ borderColor: C.border }}>
+        <Stack spacing={2}>
+          <Stack direction="row" spacing={1.5} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Typography sx={{ fontFamily: MONO, fontSize: '1.1rem', fontWeight: 800, color: C.blue }}>{i.folio}</Typography>
+            <ChipPrioridad prioridad={i.prioridad} />
+            <ChipEstatusInc estatus={i.estatus} />
+          </Stack>
+          <Box>
+            <Typography sx={{ fontSize: '0.95rem', fontWeight: 700, color: C.text }}>{i.resumen}</Typography>
+            {texto && texto !== i.resumen && <Typography sx={{ fontSize: '0.83rem', color: C.secondary, mt: 0.5, whiteSpace: 'pre-line' }}>{texto}</Typography>}
+          </Box>
+          <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
+            {dato(tx('Ubicación', 'Location'), ubicacionDe(i, tx))}
+            {dato(tx('Cliente', 'Customer'), i.cliente)}
+            {mio ? dato(tx('Distribuidor de apoyo', 'Support distributor'), i.distribuidorApoyo) : dato('ISM/MESA', i.ingeniero || tx('Sin asignar', 'Unassigned'))}
+            {dato(tx('Creado por', 'Created by'), i.creadoPor)}
+          </Box>
+          <LineaTiempo incidente={i} />
+          {notas.length > 0 && (
+            <Box>
+              <Etiqueta>{tx('Solución / retroalimentación', 'Resolution / feedback')}</Etiqueta>
+              {notas.map((n, k) => <Typography key={k} sx={{ fontSize: '0.83rem', color: C.secondary, mt: 0.4, whiteSpace: 'pre-line' }}>{n}</Typography>)}
+            </Box>
+          )}
+          {editable && (
+            <TextField
+              label={tx('Solución aplicada / retroalimentación', 'Resolution / feedback')}
+              placeholder={tx('Acciones realizadas, equipo reemplazado…', 'Actions taken, replaced equipment…')}
+              value={nota} onChange={(e) => setNota(e.target.value)} multiline minRows={2} fullWidth size="small"
+              sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+            />
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ p: 2 }}>
+        <Button onClick={onClose} disabled={guardando} sx={{ textTransform: 'none', color: C.muted, fontWeight: 700 }}>{tx('Cerrar', 'Close')}</Button>
+        {editable && porIniciar(i) && (
+          <Button variant="contained" disableElevation disabled={guardando} onClick={() => onGuardar(i, 'EN ATENCION', nota)} sx={{ ...botonSx, borderRadius: 2 }}>{tx('Iniciar atención', 'Start work')}</Button>
+        )}
+        {editable && !porIniciar(i) && (
+          <Button variant="contained" disableElevation disabled={guardando} onClick={() => onGuardar(i, 'FINALIZADO', nota)} sx={{ ...concluirSx, borderRadius: 2 }}>
+            {guardando ? <CircularProgress size={18} color="inherit" /> : tx('Concluir servicio', 'Complete service')}
+          </Button>
+        )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+const consultar = () => api.get('/jornada/mi-dia').then((res) => res.data.data);
 
 export default function IsmMesaDashboardPage() {
-  const { t, preferences } = usePreferences();
-  const isEnglish = preferences.idioma === 'en-US';
-  const tx = useCallback((spanish, english) => (isEnglish ? english : spanish), [isEnglish]);
+  const tx = useTx();
+  const [datos, setDatos] = useState(null);
+  const [actualizado, setActualizado] = useState(null);
+  const [error, setError] = useState('');
+  const [mensaje, setMensaje] = useState(null);
+  const [cambiando, setCambiando] = useState(null); // estatus que se está guardando
+  const [guardando, setGuardando] = useState(false);
+  const [detalle, setDetalle] = useState(null);
 
-  let userStored = {};
-  try {
-    const stored = JSON.parse(localStorage.getItem('execon_usuario') || '{}');
-    userStored = stored && typeof stored === 'object' ? stored : {};
-  } catch {
-    userStored = {};
-  }
-  const userId = userStored.id;
+  const aplicar = useCallback((data) => {
+    setDatos(data);
+    setActualizado(Date.now());
+    setError('');
+  }, []);
+  const fallo = useCallback((err) => setError(err.response?.data?.message || tx('No fue posible cargar tu día.', 'Could not load your day.')), [tx]);
+  const cargar = useCallback((silencioso = false) => consultar().then(aplicar, (err) => { if (!silencioso) fallo(err); }), [aplicar, fallo]);
 
-  // Estados de Jornada y Turno
-  const [shiftState, setShiftState] = useState('INACTIVO'); // 'ACTIVO', 'COMIDA', 'INACTIVO'
-  const [shiftStartMs, setShiftStartMs] = useState(null);
-  const [actividad, setActividad] = useState('Offline');
-  const [dbStatus, setDbStatus] = useState('sin_reportar');
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-
-  // Estados de Incidentes
-  const [incidents, setIncidents] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [tabIndex, setTabIndex] = useState(0);
-  const [message, setMessage] = useState(null);
-
-  // Modal Detalle de Incidente
-  const [selectedIncident, setSelectedIncident] = useState(null);
-  const [feedbackText, setFeedbackText] = useState('');
-  const [submittingStatus, setSubmittingStatus] = useState(false);
-
-  // Contador de jornada: se calcula siempre desde la hora de entrada guardada en la base de datos,
-  // por eso no se reinicia si se refresca la página o se abre en otro navegador.
   useEffect(() => {
-    if (!shiftStartMs || shiftState === 'INACTIVO') return undefined;
-    const tick = () => setElapsedSeconds(Math.max(0, Math.floor((Date.now() - shiftStartMs) / 1000)));
-    tick();
-    const interval = setInterval(tick, 1000);
-    return () => clearInterval(interval);
-  }, [shiftState, shiftStartMs]);
+    let vigente = true;
+    consultar().then((data) => { if (vigente) aplicar(data); }, (err) => { if (vigente) fallo(err); });
+    return () => { vigente = false; };
+  }, [aplicar, fallo]);
+  usePolling(useCallback(() => cargar(true), [cargar]), REFRESCO_MS);
 
-  const loadIncidents = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
+  const cambiarEstatus = async (estatus) => {
+    setCambiando(estatus);
     try {
-      const token = localStorage.getItem('execon_token');
-      const response = await fetch(`${API_URL}/incidentes`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.message || tx('No fue posible cargar los incidentes.', 'Could not load incidents.'));
-      if (!Array.isArray(result.data)) {
-        throw new Error(tx('La respuesta de incidentes no es válida.', 'The incidents response is invalid.'));
-      }
-      setIncidents(result.data);
-    } catch (error) {
-      if (!silent) setMessage({ severity: 'error', text: error.message || tx('No fue posible cargar los incidentes.', 'Could not load incidents.') });
+      await api.patch(`/usuarios/${getUsuarioId()}/estatus-actividad`, { estatus });
+      await cargar(true);
+      setMensaje({ tipo: 'success', texto: tx(`Estatus actualizado: ${estatus}`, `Status updated: ${estatus}`) });
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: err.response?.data?.message || tx('No fue posible cambiar tu estatus.', 'Could not change your status.') });
     } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [tx]);
-
-  useEffect(() => {
-    loadIncidents();
-  }, [loadIncidents]);
-
-  // Lee mi estatus y mi hora de entrada guardados en la base de datos (sobreviven a recargas y otros navegadores)
-  const loadOwnStatus = useCallback(async () => {
-    if (!userId) return;
-    try {
-      const token = localStorage.getItem('execon_token');
-      const response = await fetch(`${API_URL}/jornada/mia`, { headers: { Authorization: `Bearer ${token}` } });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.data) return;
-      const { estatus, etiqueta, entradaMs } = result.data;
-      setDbStatus(estatus);
-      setActividad(ACTIVIDADES.includes(etiqueta) ? etiqueta : ACTIVIDAD_POR_ESTATUS[estatus] || 'Offline');
-      if (estatus === 'sin_reportar' || estatus === 'vacaciones') {
-        setShiftState('INACTIVO');
-        setShiftStartMs(null);
-        setElapsedSeconds(0);
-      } else {
-        setShiftState(estatus === 'comida' ? 'COMIDA' : 'ACTIVO');
-        setShiftStartMs(entradaMs || Date.now());
-      }
-    } catch {
-      /* sin conexión: se conserva el estado local */
-    }
-  }, [userId]);
-
-  useEffect(() => {
-    loadOwnStatus();
-  }, [loadOwnStatus]);
-
-  // Refresco automático: nuevas asignaciones del distribuidor y estatus propio
-  usePolling(
-    useCallback(() => {
-      loadIncidents(true);
-      loadOwnStatus();
-    }, [loadIncidents, loadOwnStatus]),
-    8000,
-  );
-
-  const myIncidents = useMemo(() => {
-    return incidents.filter(
-      (inc) =>
-        Number(inc.id_ism_asignado || inc.idIsmMesa) === Number(userId) ||
-        String(inc.ismMesa || '').toLowerCase() === String(userStored.nombreCompleto || '').toLowerCase(),
-    );
-  }, [incidents, userId, userStored.nombreCompleto]);
-
-  // Historial del ISM: incidentes que concluyó (el servidor conserva el ISM y la duración)
-  const finishedIncidents = useMemo(
-    () => myIncidents.filter((inc) => String(inc.estatus).toUpperCase() === 'FINALIZADO'),
-    [myIncidents],
-  );
-
-  const currentOnsite = useMemo(() => {
-    return myIncidents.find((inc) => String(inc.estatus).toUpperCase() === 'EN ATENCION');
-  }, [myIncidents]);
-
-  const ownState = currentOnsite
-    ? 'campo'
-    : dbStatus === 'campo'
-      ? 'campo'
-      : dbStatus === 'comida'
-        ? 'comida'
-        : dbStatus === 'mesa' || dbStatus === 'proyecto'
-          ? 'mesa'
-          : 'sinReportar';
-  const statusCards = [
-    { id: 'mesa', label: t('statusMesa'), value: ownState === 'mesa' ? 1 : 0, color: '#1D6FB8', lightColor: '#EAF2FA', icon: <GroupsOutlined /> },
-    { id: 'campo', label: t('statusCampo'), value: ownState === 'campo' ? 1 : 0, color: '#0E9F6E', lightColor: '#E9F9F1', icon: <LocationOnOutlined /> },
-    { id: 'comida', label: t('statusComida'), value: ownState === 'comida' ? 1 : 0, color: '#D97706', lightColor: '#FDF3E3', icon: <RestaurantOutlined /> },
-  ];
-
-  // Cambio de estatus desde el selector
-  const handleChangeActividad = async (nextActividad) => {
-    if (currentOnsite) {
-      setMessage({ severity: 'warning', text: tx('Concluye tu onsite en curso antes de cambiar de estatus.', 'Complete your onsite before changing status.') });
-      return;
-    }
-    const previous = actividad;
-    setActividad(nextActividad);
-    try {
-      await updateActivityStatus(
-        userId,
-        nextActividad,
-        tx('No se encontró una sesión válida para actualizar el estado.', 'A valid session is required to update your status.'),
-      );
-      await loadOwnStatus();
-      setMessage({ severity: 'info', text: tx(`Estatus actualizado: ${nextActividad}`, `Status updated: ${nextActividad}`) });
-    } catch (error) {
-      setActividad(previous);
-      setMessage({ severity: 'error', text: error.message });
+      setCambiando(null);
     }
   };
 
-  // Abrir Detalle de Incidente
-  const handleOpenDetail = (inc) => {
-    setSelectedIncident(inc);
-    setFeedbackText(inc.retroalimentacion || inc.solucion || '');
-  };
-
-  // Cambiar Estatus o Concluir Incidente con Retroalimentación
-  const handleUpdateIncidentStatus = async (newStatus) => {
-    if (!selectedIncident) return;
-    setSubmittingStatus(true);
-
+  const guardarIncidente = async (i, estatus, nota = '') => {
+    setGuardando(true);
     try {
-      const token = localStorage.getItem('execon_token');
-      const putResponse = await fetch(`${API_URL}/incidentes/${selectedIncident.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          estatus: newStatus,
-          // El ISM se conserva también al finalizar; la hora de fin y la duración las calcula el servidor
-          idIsmAsignado: userId,
-          descripcion: feedbackText ? `${selectedIncident.descripcion || selectedIncident.resumen}\n[Retroalimentación]: ${feedbackText}` : selectedIncident.descripcion,
-        }),
+      await api.put(`/incidentes/${i.id}`, {
+        estatus,
+        ...(nota.trim() && { descripcion: `${i.descripcion || i.resumen}\n${MARCA_NOTA} ${nota.trim()}` }),
       });
-      const putResult = await putResponse.json().catch(() => ({}));
-      if (!putResponse.ok) {
-        throw new Error(putResult.message || tx('No se pudo actualizar el incidente.', 'Could not update the incident.'));
-      }
-
-      if (newStatus === 'FINALIZADO') {
-        // El backend ya regresa al ISM a "mesa" al finalizar; aquí solo se refleja en pantalla
-        setShiftState((prev) => (prev === 'INACTIVO' ? 'ACTIVO' : prev));
-      }
-
-      setMessage({
-        severity: 'success',
-        text: tx(
-          `Incidente #${selectedIncident.folio} actualizado a: ${getLocalizedStatus(newStatus, false)}`,
-          `Incident #${selectedIncident.folio} updated to: ${getLocalizedStatus(newStatus, true)}`,
-        ),
+      setDetalle(null);
+      await cargar(true);
+      setMensaje({
+        tipo: 'success',
+        texto: estatus === 'FINALIZADO' ? tx(`${i.folio} concluido.`, `${i.folio} completed.`) : tx(`${i.folio} en atención.`, `${i.folio} in progress.`),
       });
-
-      setSelectedIncident(null);
-      loadIncidents();
-    } catch (error) {
-      setMessage({ severity: 'error', text: error.message || tx('No se pudo actualizar el incidente.', 'Could not update the incident.') });
+    } catch (err) {
+      setMensaje({ tipo: 'error', texto: err.response?.data?.message || tx('No se pudo actualizar el incidente.', 'Could not update the incident.') });
     } finally {
-      setSubmittingStatus(false);
+      setGuardando(false);
     }
   };
 
-  const elapsedMinutes = Math.floor(elapsedSeconds / 60);
-  const progressPercent = Math.min(100, Math.round((elapsedMinutes / JORNADA_MINUTOS) * 100));
-  const shiftStatusLabel = shiftState === 'INACTIVO'
-    ? tx('Fuera de turno', 'Off shift')
-    : actividad;
-  const shiftStartTime = shiftStartMs
-    ? new Date(shiftStartMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const abiertos = (datos?.incidentes || []).filter((i) => i.estatus !== 'FINALIZADO');
+  const cerrados = (datos?.incidentes || []).filter((i) => i.estatus === 'FINALIZADO');
+  const enCurso = abiertos.filter((i) => !porIniciar(i));
+  const actual = enCurso[0] || abiertos[0] || null;
+  const jornada = datos?.jornada;
+  const activa = jornada && (ACTIVIDADES.some(([n]) => n === jornada.etiqueta) ? jornada.etiqueta : ACTIVIDAD_POR_ESTATUS[jornada.estatus]);
+  const semana = datos?.semana || [];
+  const hoy = semana[semana.length - 1] || {};
+  const ayer = semana[semana.length - 2] || {};
+  const dif = (hoy.cerrados || 0) - (ayer.cerrados || 0);
+  const totalSemana = semana.reduce((a, d) => a + d.cerrados, 0);
+  const conDuracion = semana.filter((d) => d.duracion != null);
+  const promedio = conDuracion.length
+    ? Math.round(conDuracion.reduce((a, d) => a + d.duracion * d.cerrados, 0) / conDuracion.reduce((a, d) => a + d.cerrados, 0))
     : null;
+  const nuevos = abiertos.length - enCurso.length;
 
   return (
     <IsmLayout>
-      <Box sx={{ pb: 2 }}>
-        {message && (
-          <Alert severity={message.severity} onClose={() => setMessage(null)} sx={{ mb: 2 }}>
-            {message.text}
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 640 } }}>
+        {error && (
+          <Alert severity="error" icon={<ErrorOutlineOutlined />} sx={{ borderRadius: 2, flexShrink: 0 }}
+            action={<Button color="inherit" size="small" onClick={() => cargar()}>{tx('Reintentar', 'Retry')}</Button>}>
+            {error}
           </Alert>
         )}
-
-        <StatusSummaryCards cards={statusCards} />
-
-        {loading && (
-          <CircularProgress
-            size={18}
-            aria-label={tx('Cargando incidentes', 'Loading incidents')}
-            sx={{ mb: 1 }}
-          />
-        )}
-
-        <Paper
-          sx={{
-            p: { xs: 1.25, sm: 1.5 },
-            mb: 1.5,
-            border: '1px solid',
-            borderColor: 'divider',
-            borderRadius: 2,
-          }}
-        >
-          <Stack
-            direction={{ xs: 'column', sm: 'row' }}
-            spacing={1.5}
-            sx={{ alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between' }}
-          >
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', minWidth: 0 }}>
-              <Avatar
-                sx={{
-                  width: 34,
-                  height: 34,
-                  bgcolor: ownState === 'mesa' ? '#EAF2FA' : ownState === 'comida' ? '#FDF3E3' : ownState === 'campo' ? '#E9F9F1' : '#F1F5F9',
-                  color: ownState === 'mesa' ? '#1D6FB8' : ownState === 'comida' ? '#D97706' : ownState === 'campo' ? '#0E9F6E' : '#64748B',
-                }}
-              >
-                <ScheduleOutlined fontSize="small" />
-              </Avatar>
-              <Box sx={{ minWidth: 0, flex: 1 }}>
-                <Typography sx={{ fontSize: '0.82rem', fontWeight: 800, color: 'text.primary' }}>
-                  {tx('Jornada', 'Work shift')} · {shiftStatusLabel}
-                </Typography>
-                <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 0.35 }}>
-                  <Typography sx={{ fontSize: '0.78rem', fontWeight: 800, color: '#173B66', fontVariantNumeric: 'tabular-nums' }}>
-                    {formatSeconds(elapsedSeconds)} / 09:00:00
-                  </Typography>
-                  <LinearProgress
-                    variant="determinate"
-                    value={progressPercent}
-                    sx={{
-                      width: { xs: 84, sm: 120 },
-                      height: 5,
-                      borderRadius: 4,
-                      bgcolor: '#E2E8F0',
-                      '& .MuiLinearProgress-bar': { bgcolor: '#0F9D58' },
-                    }}
-                  />
-                  <Typography sx={{ fontSize: '0.72rem', fontWeight: 800, color: 'text.secondary' }}>
-                    {progressPercent}%
-                  </Typography>
-                  {shiftStartTime && (
-                    <Typography sx={{ display: { xs: 'none', md: 'block' }, fontSize: '0.72rem', color: 'text.secondary' }}>
-                      {tx(`Inicio ${shiftStartTime}`, `Started ${shiftStartTime}`)}
-                    </Typography>
-                  )}
+        {!datos ? (
+          !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
+        ) : (
+          <>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr)) minmax(0, 0.9fr)' }, gap: 1.25, flexShrink: 0 }}>
+              <Kpi
+                label={tx('Mis abiertos', 'My open')} value={abiertos.length} color={C.purple} activo={nuevos > 0}
+                foot={nuevos ? tx(`${nuevos} por iniciar`, `${nuevos} not started`) : tx(`${enCurso.length} en atención`, `${enCurso.length} in progress`)}
+                footColor={nuevos ? C.orangeDark : undefined}
+              />
+              <Kpi
+                label={tx('Cerrados hoy', 'Closed today')} value={hoy.cerrados ?? 0} color={C.green}
+                serie={semana.map((d) => d.cerrados)} serieTitulo={tx('Mis cerrados por día · últimos 7 días', 'My closed per day · last 7 days')}
+                foot={`${dif >= 0 ? '+' : '−'}${Math.abs(dif)} ${tx('vs ayer', 'vs yesterday')}`} footColor={dif >= 0 ? C.greenText : C.redText}
+              />
+              <Kpi
+                label={tx('Duración prom.', 'Avg. duration')} value={promedio == null ? '—' : promedio < 60 ? promedio : `${Math.floor(promedio / 60)}:${String(promedio % 60).padStart(2, '0')}`} extra={promedio == null ? null : promedio < 60 ? 'min' : 'h'} color={C.blue}
+                serie={semana.map((d) => d.duracion)} serieTitulo={tx('Duración promedio (min) por día · últimos 7 días', 'Average duration (min) per day · last 7 days')}
+                foot={tx(`${totalSemana} cerrados en 7 días`, `${totalSemana} closed in 7 days`)}
+              />
+              <Kpi
+                label={tx('Sin asignar', 'Unassigned')} value={datos.cola.filter((i) => !i.ingeniero).length} color={C.orangeDark}
+                foot={tx(`${datos.cola.length} abiertos del equipo`, `${datos.cola.length} open in the team`)}
+              />
+              <Box sx={{ ...cardSx, px: 1.75, py: 1.4, gridColumn: { xs: '1 / -1', lg: 'auto' }, display: 'flex', flexDirection: { xs: 'row', lg: 'column' }, alignItems: { xs: 'center', lg: 'stretch' }, justifyContent: 'space-between', gap: 1 }}>
+                <Button size="small" variant="outlined" onClick={() => cargar()} startIcon={<RefreshOutlined sx={{ fontSize: 16 }} />} sx={{ height: 30, borderColor: C.border, color: C.navy, fontWeight: 600, fontSize: '0.76rem' }}>{tx('Actualizar', 'Refresh')}</Button>
+                <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
+                  <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: C.green, boxShadow: '0 0 0 3px #DCF5E6', flexShrink: 0 }} />
+                  <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>{tx('En vivo', 'Live')} · <HaceCuanto desde={actualizado} /></Typography>
                 </Stack>
               </Box>
-            </Stack>
+            </Box>
 
-            <Select
-              size="small"
-              value={actividad}
-              disabled={Boolean(currentOnsite)}
-              onChange={(event) => handleChangeActividad(event.target.value)}
-              inputProps={{ 'aria-label': tx('Estatus', 'Status') }}
-              MenuProps={{ PaperProps: { sx: { maxHeight: 420 } } }}
-              sx={{ minWidth: { xs: '100%', sm: 270 }, fontSize: '0.85rem', fontWeight: 700, color: '#003359', bgcolor: '#fff' }}
-            >
-              {ACTIVIDADES.map((option) => (
-                <MenuItem key={option} value={option} sx={{ fontSize: '0.85rem' }}>
-                  {option}
-                </MenuItem>
-              ))}
-            </Select>
-          </Stack>
-        </Paper>
-
-        {currentOnsite && (
-          <Card sx={{ mb: 1.5, border: '1px solid #B7D7F3', borderRadius: 2, bgcolor: '#F8FBFF' }}>
-            <CardContent sx={{ py: 1.25, '&:last-child': { pb: 1.25 } }}>
-              <Stack
-                direction={{ xs: 'column', sm: 'row' }}
-                spacing={1.5}
-                sx={{ alignItems: { xs: 'stretch', sm: 'center' }, justifyContent: 'space-between' }}
-              >
-                <Box sx={{ minWidth: 0 }}>
-                  <Chip label={tx('ONSITE EN CURSO', 'ONSITE IN PROGRESS')} color="primary" size="small" sx={{ fontWeight: 800, mb: 0.4 }} />
-                  <Typography sx={{ fontSize: '0.9rem', fontWeight: 800, color: '#173B66' }}>
-                    {tx('Folio', 'Ticket')} #{currentOnsite.folio} · {currentOnsite.incidente || currentOnsite.resumen}
-                  </Typography>
-                  <Typography sx={{ fontSize: '0.75rem', color: '#64748B', mt: 0.2 }}>
-                    {tx('Ubicación', 'Location')}: {currentOnsite.ubicacion || tx('CEDIS Principal', 'Main distribution center')}
-                  </Typography>
-                </Box>
-                <Button
-                  size="small"
-                  variant="contained"
-                  color="success"
-                  onClick={() => handleOpenDetail(currentOnsite)}
-                  sx={{ fontWeight: 800, textTransform: 'none', flexShrink: 0 }}
-                >
-                  {tx('Ver detalle / Concluir', 'View details / Complete')}
-                </Button>
-              </Stack>
-            </CardContent>
-          </Card>
-        )}
-
-        <Paper sx={{ border: '1px solid #E7EDF4', borderRadius: 2, p: { xs: 1.25, sm: 1.75 }, mb: 1.5 }}>
-            <Stack
-              direction={{ xs: 'column', sm: 'row' }}
-              spacing={0.5}
-              sx={{ alignItems: { xs: 'flex-start', sm: 'center' }, justifyContent: 'space-between', mb: 0.75 }}
-            >
-              <Typography sx={{ color: '#173B66', fontSize: '0.95rem', fontWeight: 800 }}>
-              {tx('Mis incidentes y cola de servicio', 'My incidents and service queue')}
-              </Typography>
-              <Typography sx={{ color: '#64748B', fontSize: '0.75rem' }}>
-                {tx('Selecciona un incidente para consultar o actualizar.', 'Select an incident to view or update.')}
-              </Typography>
-            </Stack>
-
-            <Tabs
-              value={tabIndex}
-              onChange={(_, val) => setTabIndex(val)}
-              variant="scrollable"
-              scrollButtons="auto"
-              sx={{ mb: 1, minHeight: 36, borderBottom: '1px solid #E7EDF4', '& .MuiTabs-indicator': { bgcolor: '#003359' }, '& .MuiTab-root': { minHeight: 36, py: 0.5 } }}
-            >
-              <Tab label={`${tx('Asignados', 'Assigned')} (${myIncidents.length})`} sx={{ fontWeight: 800, textTransform: 'none' }} />
-              <Tab label={`${tx('Cola general', 'All incidents')} (${incidents.length})`} sx={{ fontWeight: 800, textTransform: 'none' }} />
-            </Tabs>
-
-            <Box sx={{ overflowX: 'auto' }}>
-              <Box component="table" sx={{ width: '100%', minWidth: 800, borderCollapse: 'collapse', '& th': { py: 1.25, px: 2, textAlign: 'left', bgcolor: '#F8FAFC', color: '#64748B', fontSize: '0.78rem', fontWeight: 800, borderBottom: '1px solid #E7EDF4' }, '& td': { py: 1.2, px: 2, color: '#334155', fontSize: '0.84rem', borderBottom: '1px solid #EEF2F6' } }}>
-                <thead>
-                  <tr>
-                    <th>{tx('Folio', 'Ticket')}</th>
-                    <th>{tx('Prioridad', 'Priority')}</th>
-                    <th>{tx('Resumen del incidente', 'Incident summary')}</th>
-                    <th>{tx('Cliente / Compañía', 'Customer / Company')}</th>
-                    <th>{tx('Plaza / Ubicación', 'Branch / Location')}</th>
-                    <th>{tx('Estatus', 'Status')}</th>
-                    <th>{tx('Acción', 'Action')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(tabIndex === 0 ? myIncidents : incidents).length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: '#94A3B8' }}>
-                        {tx('No hay incidentes disponibles en esta sección.', 'No incidents are available in this section.')}
-                      </td>
-                    </tr>
-                  ) : (
-                    (tabIndex === 0 ? myIncidents : incidents).map((inc) => (
-                      <tr key={inc.id ?? inc.folio}>
-                        <td style={{ fontWeight: 800, color: '#173B66' }}>{inc.folio}</td>
-                        <td>
-                          <Chip size="small" label={inc.prioridad || 'P3'} sx={{ fontWeight: 800, bgcolor: inc.prioridad === 'P1' ? '#FEE2E2' : '#F1F5F9' }} />
-                        </td>
-                        <td>{inc.incidente || inc.resumen}</td>
-                        <td>{inc.compania || inc.clienteNombre || tx('Cliente General', 'General customer')}</td>
-                        <td>{inc.ubicacion || tx('CEDIS Principal', 'Main distribution center')}</td>
-                        <td>
-                          <Chip size="small" label={getLocalizedStatus(inc.estatus, isEnglish)} sx={{ bgcolor: inc.estatus === 'EN ATENCION' ? '#ECFDF3' : '#FFF7ED', color: inc.estatus === 'EN ATENCION' ? '#168A4A' : '#C2410C', fontWeight: 800 }} />
-                        </td>
-                        <td>
-                          <Button size="small" variant="contained" onClick={() => handleOpenDetail(inc)} sx={{ textTransform: 'none', fontWeight: 800, bgcolor: '#003359' }}>
-                            {tx('Abrir', 'Open')}
-                          </Button>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '250px minmax(0, 1fr) 240px', xl: '280px minmax(0, 1fr) 290px' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+              <MiEstatus
+                jornada={jornada} metaMin={datos.jornadaMinutos} activa={activa} guardando={cambiando} onCambiar={cambiarEstatus}
+                bloqueado={enCurso.length > 0 && jornada.estatus === 'campo'}
+              />
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, minHeight: 0, order: { xs: -1, lg: 0 } }}>
+                <OnsiteActual incidente={actual} guardando={guardando} onIniciar={(i) => guardarIncidente(i, 'EN ATENCION')} onAbrir={setDetalle} />
+                <Tabla abiertos={abiertos} cerrados={cerrados} cola={datos.cola} onVer={setDetalle} />
+              </Box>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0, overflow: 'auto' }}>
+                <MiTurno turno={datos.turno} />
+                <MiDia tramos={datos.tramos} ahoraMs={datos.ahoraMs} />
               </Box>
             </Box>
-        </Paper>
-
-        <Paper sx={{ border: '1px solid #E7EDF4', borderRadius: 2, p: { xs: 1.25, sm: 1.75 } }}>
-            <Typography sx={{ color: '#173B66', fontSize: '0.95rem', fontWeight: 800, mb: 0.35 }}>
-              {tx('Duración de actividades', 'Activity duration')}
-            </Typography>
-            <Typography sx={{ color: '#64748B', fontSize: '0.75rem', mb: 1 }}>
-              {tx('Historial cronológico de servicios atendidos, con horas y tiempo invertido.', 'Chronological service history, including start/end times and time spent.')}
-            </Typography>
-
-            <Box sx={{ overflowX: 'auto' }}>
-              <Box component="table" sx={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', '& th': { py: 0.9, px: 1.25, textAlign: 'left', bgcolor: '#F8FAFC', color: '#64748B', fontSize: '0.74rem', fontWeight: 800, borderBottom: '1px solid #E7EDF4' }, '& td': { py: 0.85, px: 1.25, color: '#334155', fontSize: '0.8rem', borderBottom: '1px solid #EEF2F6' } }}>
-                <thead>
-                  <tr>
-                    <th>{tx('Fecha', 'Date')}</th>
-                    <th>{tx('Folio', 'Ticket')}</th>
-                    <th>{tx('Cliente / Compañía', 'Customer / Company')}</th>
-                    <th>{tx('Hora de inicio', 'Start time')}</th>
-                    <th>{tx('Hora de fin', 'End time')}</th>
-                    <th>{tx('Tiempo invertido', 'Time spent')}</th>
-                    <th>{tx('Estatus', 'Status')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {finishedIncidents.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '24px', color: '#94A3B8' }}>
-                      <AccessTimeOutlined sx={{ fontSize: 28, mb: 0.5, color: '#CBD5E1' }} />
-                      <Typography sx={{ fontWeight: 700, fontSize: '0.82rem', color: '#475569' }}>
-                          {tx('Aún no has concluido ninguna actividad hoy.', 'You have not completed any activities today.')}
-                        </Typography>
-                      </td>
-                    </tr>
-                  ) : (
-                    finishedIncidents.map((log, idx) => (
-                      <tr key={log.id ?? idx}>
-                        <td>{log.fecha || tx('Hoy', 'Today')}</td>
-                        <td style={{ fontWeight: 800, color: '#173B66' }}>{log.folio}</td>
-                        <td>{log.compania || log.cliente || tx('Cliente General', 'General customer')}</td>
-                        <td style={{ fontWeight: 700, color: '#168A4A' }}>{log.inicioAtencion || log.inicio || '—'}</td>
-                        <td style={{ fontWeight: 700, color: '#C2410C' }}>{log.fin || '—'}</td>
-                        <td>
-                          <Chip size="small" label={log.duracionMinutos ? formatMinutes(log.duracionMinutos) : '—'} sx={{ fontWeight: 800, bgcolor: '#F1F5F9', color: '#003359' }} />
-                        </td>
-                        <td>
-                          <Chip size="small" label={tx('Concluido', 'Completed')} color="success" sx={{ fontWeight: 800 }} />
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </Box>
-            </Box>
-        </Paper>
-
-        {/* =========================================================
-            MODAL DE DETALLE COMPLETO Y RETROALIMENTACIÓN
-            ========================================================= */}
-        {selectedIncident && (
-          <Dialog open={Boolean(selectedIncident)} onClose={() => setSelectedIncident(null)} maxWidth="md" fullWidth>
-            <DialogTitle sx={{ fontWeight: 900, color: '#173B66' }}>
-              {tx('Detalle del incidente', 'Incident details')} #{selectedIncident.folio}
-            </DialogTitle>
-            <DialogContent dividers>
-              <Stack spacing={2.5}>
-                {/* 1. Datos del Cliente y Ubicación */}
-                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
-                  <Paper sx={{ p: 1.5, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 1.5 }}>
-                    <Typography sx={{ fontSize: '0.75rem', fontWeight: 800, color: '#64748B' }}>{tx('CLIENTE / COMPAÑÍA', 'CUSTOMER / COMPANY')}</Typography>
-                    <Typography sx={{ fontSize: '0.95rem', fontWeight: 800, color: '#173B66', mt: 0.3 }}>
-                      {selectedIncident.compania || selectedIncident.clienteNombre || tx('ENERGIA EOLICA DEL SUR', 'SOUTHERN WIND ENERGY')}
-                    </Typography>
-                  </Paper>
-                  <Paper sx={{ p: 1.5, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 1.5 }}>
-                    <Typography sx={{ fontSize: '0.75rem', fontWeight: 800, color: '#64748B' }}>{tx('PLAZA / UBICACIÓN EXACTA', 'BRANCH / EXACT LOCATION')}</Typography>
-                    <Typography sx={{ fontSize: '0.95rem', fontWeight: 800, color: '#173B66', mt: 0.3, display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                      <LocationOnOutlined sx={{ fontSize: 18, color: '#1A73E8' }} /> {selectedIncident.ubicacion || selectedIncident.nombreSitio || tx('CEDIS Principal', 'Main distribution center')}
-                    </Typography>
-                  </Paper>
-                </Box>
-
-                {/* 2. Contacto para hablar con el cliente */}
-                <Paper sx={{ p: 2, bgcolor: '#F0FDF4', border: '1px solid #BBF7D0', borderRadius: 1.5 }}>
-                  <Typography sx={{ fontSize: '0.8rem', fontWeight: 800, color: '#166534', mb: 1 }}>
-                    {tx('CONTACTO DE SITIO', 'SITE CONTACT')}
-                  </Typography>
-                  <Stack direction={{ xs: 'column', sm: 'row' }} spacing={3}>
-                    <Typography sx={{ fontSize: '0.86rem', color: '#15803D', display: 'flex', alignItems: 'center', gap: 0.8 }}>
-                      <PhoneOutlined sx={{ fontSize: 18 }} /> {tx('Tel:', 'Phone:')} +52 81 2345 6789
-                    </Typography>
-                    <Typography sx={{ fontSize: '0.86rem', color: '#15803D', display: 'flex', alignItems: 'center', gap: 0.8 }}>
-                      <EmailOutlined sx={{ fontSize: 18 }} /> contacto@cliente.com
-                    </Typography>
-                  </Stack>
-                </Paper>
-
-                {/* 3. Descripción Técnica */}
-                <Box>
-                  <Typography sx={{ fontSize: '0.82rem', fontWeight: 800, color: '#475569', mb: 0.5 }}>
-                    {tx('DESCRIPCIÓN DEL PROBLEMA', 'ISSUE DESCRIPTION')}
-                  </Typography>
-                  <Paper sx={{ p: 1.5, bgcolor: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 1.5 }}>
-                    <Typography sx={{ fontSize: '0.9rem', color: '#334155' }}>
-                      {selectedIncident.descripcion || selectedIncident.incidente || selectedIncident.resumen}
-                    </Typography>
-                  </Paper>
-                </Box>
-
-                {/* 4. Campo de Retroalimentación / Solución Aplicada */}
-                <TextField
-                  label={tx('Retroalimentación / Solución técnica aplicada por ISM/MESA', 'ISM/Desk feedback / technical resolution')}
-                  placeholder={tx('Escribe las acciones realizadas, equipo reemplazado o solución aplicada...', 'Describe the actions taken, replacement equipment, or resolution...')}
-                  value={feedbackText}
-                  onChange={(e) => setFeedbackText(e.target.value)}
-                  multiline
-                  minRows={3}
-                  fullWidth
-                />
-              </Stack>
-            </DialogContent>
-
-            <DialogActions sx={{ p: 2, justifyContent: 'space-between' }}>
-              <Button onClick={() => setSelectedIncident(null)} disabled={submittingStatus}>
-                {tx('Cerrar', 'Close')}
-              </Button>
-
-              <Stack direction="row" spacing={1.5}>
-                {selectedIncident.estatus !== 'EN ATENCION' && (
-                  <Button
-                    variant="outlined"
-                    onClick={() => handleUpdateIncidentStatus('EN ATENCION')}
-                    disabled={submittingStatus}
-                    sx={{ fontWeight: 800, textTransform: 'none' }}
-                  >
-                    {tx('Marcar: En atención', 'Mark as in progress')}
-                  </Button>
-                )}
-                <Button
-                  variant="contained"
-                  color="success"
-                  onClick={() => handleUpdateIncidentStatus('FINALIZADO')}
-                  disabled={submittingStatus}
-                  sx={{ fontWeight: 800, textTransform: 'none', px: 2.5 }}
-                >
-                  {tx('Concluir servicio y liberar', 'Complete service and release')}
-                </Button>
-              </Stack>
-            </DialogActions>
-          </Dialog>
+          </>
         )}
       </Box>
+
+      {detalle && (
+        <Detalle
+          key={detalle.id} incidente={detalle} mio={Boolean(datos?.incidentes.some((i) => i.id === detalle.id))}
+          guardando={guardando} onClose={() => setDetalle(null)} onGuardar={guardarIncidente}
+        />
+      )}
+      <Snackbar open={Boolean(mensaje)} autoHideDuration={3500} onClose={() => setMensaje(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
+        {mensaje ? <Alert severity={mensaje.tipo} onClose={() => setMensaje(null)} sx={{ fontSize: '0.8rem' }}>{mensaje.texto}</Alert> : <span />}
+      </Snackbar>
     </IsmLayout>
   );
 }
