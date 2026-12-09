@@ -158,7 +158,7 @@ function LiveCard({ esHoy, ultima, onRefresh, onExport, refreshing }) {
           </Typography>
         </Stack>
         <Typography noWrap sx={{ mt: 1, fontSize: '0.74rem', color: C.secondary }}>
-          {esHoy ? 'Actualiza cada 30 s' : 'Sin actualización automática'}
+          {esHoy ? 'Al instante' : 'Sin actualización automática'}
         </Typography>
         <Typography noWrap sx={{ mt: 0.25, fontSize: '0.72rem', color: C.faint }}>
           Última consulta <Box component="span" sx={{ fontFamily: MONO, color: C.secondary }}>{ultima || '—'}</Box>

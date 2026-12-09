@@ -631,7 +631,7 @@ function CentroOperacionesPage() {
     return () => { vigente = false; };
   }, [turno, vista, aplicar, fallo]);
 
-  // Se refresca cada 30 s solo en la vista Hoy y con la pestaña del navegador visible
+  // Se actualiza al instante por eventos del servidor, solo en la vista Hoy
   useEnVivo(useCallback(() => { if (vista === 'hoy') cargar(true); }, [cargar, vista]));
 
   const exportar = () => {
