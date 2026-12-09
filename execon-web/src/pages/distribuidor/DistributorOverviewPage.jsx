@@ -1,4 +1,4 @@
-import { ErrorOutlineOutlined, RefreshOutlined } from '@mui/icons-material';
+import { ErrorOutlineOutlined } from '@mui/icons-material';
 import { Alert, Box, Button, CircularProgress, Snackbar, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -210,7 +210,6 @@ export default function DistributorOverviewPage() {
   const [actualizado, setActualizado] = useState(null);
   // Los contadores de minutos avanzan con un reloj local, sin consultar al servidor
   const datos = useRelojLocal(datosServidor, actualizado);
-  const [refrescando, setRefrescando] = useState(false);
   const [asignandoId, setAsignandoId] = useState(null);
   const [menuAsignar, setMenuAsignar] = useState(null); // { anchor, incidente }
   const [menuPendientes, setMenuPendientes] = useState(null); // { anchor, ingeniero }
@@ -234,11 +233,6 @@ export default function DistributorOverviewPage() {
   }, [aplicar, fallo]);
 
   useEnVivo(useCallback(() => cargar(true), [cargar]));
-
-  const refrescar = () => {
-    setRefrescando(true);
-    cargar().finally(() => setRefrescando(false));
-  };
 
   const asignar = async (incidente, ingeniero) => {
     setMenuAsignar(null);
@@ -281,7 +275,7 @@ export default function DistributorOverviewPage() {
           !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr)) minmax(0, 1.65fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr)) minmax(0, 1.4fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
                 label={tx('Por asignar', 'To assign')} value={r.porAsignar} color={C.red} activo={r.porAsignar > 0}
                 serie={semana.map((d) => d.creados)} serieTitulo={tx('Incidentes creados por día · últimos 7 días', 'Incidents created per day · last 7 days')}
@@ -316,7 +310,6 @@ export default function DistributorOverviewPage() {
               <AccionesCard
                 actualizado={actualizado} alertas={alertas}
                 onCrear={() => setFormulario({ incidente: null })} textoCrear={tx('Crear incidente', 'Create incident')}
-                accion={{ texto: tx('Actualizar', 'Refresh'), icon: RefreshOutlined, onClick: refrescar, ocupado: refrescando }}
               />
             </Box>
 

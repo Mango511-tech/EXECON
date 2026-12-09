@@ -4,7 +4,6 @@ import {
   ErrorOutlineOutlined,
   NavigateBefore,
   NavigateNext,
-  RefreshOutlined,
   SearchOutlined,
   VisibilityOutlined,
 } from '@mui/icons-material';
@@ -562,7 +561,7 @@ export default function OnsiteDistributionPage() {
           !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: esDistribuidor ? 'repeat(6, minmax(0, 1fr)) minmax(0, 1.7fr)' : 'repeat(6, minmax(0, 1fr)) minmax(0, 0.9fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: esDistribuidor ? 'repeat(6, minmax(0, 1fr)) minmax(0, 1.4fr)' : 'repeat(6, minmax(0, 1fr)) minmax(0, 0.9fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
                 label={tx('Libres en mesa', 'Free at desk')} value={datos.libres.length} color={C.blue}
                 serie={datos.mesaPorHora} serieTitulo={tx('Ingenieros en mesa por hora · hoy', 'Engineers at desk per hour · today')}
@@ -597,9 +596,7 @@ export default function OnsiteDistributionPage() {
               />
               <AccionesCard
                 actualizado={actualizado} alertas={alertas} onCrear={() => setFormulario({ incidente: null })} soloAcciones={!esDistribuidor}
-                accion={esDistribuidor
-                  ? { texto: tx('Actualizar', 'Refresh'), icon: RefreshOutlined, onClick: () => cargar() }
-                  : { texto: tx('Exportar', 'Export'), icon: DownloadOutlined, onClick: exportar }}
+                accion={esDistribuidor ? null : { texto: tx('Exportar', 'Export'), icon: DownloadOutlined, onClick: exportar }}
               />
             </Box>
 

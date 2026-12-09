@@ -99,16 +99,6 @@ if (typeof document !== 'undefined') {
   });
 }
 
-/** Estado de la conexión en vivo (true = conectado), para el punto verde/gris. */
-export function useConexionEnVivo() {
-  const [enLinea, setEnLinea] = useState(conectado);
-  useEffect(() => {
-    estados.add(setEnLinea);
-    return () => estados.delete(setEnLinea);
-  }, []);
-  return enLinea;
-}
-
 /**
  * recargar(true) se llama cuando llega un cambio de alguno de `tipos`
  * (incidentes, jornada, usuarios, clientes, planeacion, turnos…); sin `tipos`, con cualquiera.

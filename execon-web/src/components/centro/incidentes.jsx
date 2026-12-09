@@ -26,10 +26,9 @@ import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { usePreferences } from '../../context/PreferencesContext';
 import useTx from '../../hooks/useTx';
-import { useConexionEnVivo } from '../../hooks/useEnVivo';
 import { ESTATUS_INC, ESTATUS_ISM, demoraDe, getNombreUsuario, tituloTask, ubicacionDe } from './incidentesUtil';
 import { C, MONO, cardSx, minutosTexto } from './tokens';
-import { ChipPrioridad, Etiqueta, HaceCuanto, Titulo } from './ui';
+import { ChipPrioridad, Etiqueta, Titulo } from './ui';
 
 const HORA_INICIO_GRAFICA = 6;
 const HORA_FIN_GRAFICA = 22;
@@ -59,15 +58,15 @@ export function Demora({ incidente }) {
 
 export const ChipEstatusIsm = ({ estatus }) => <Chip s={ESTATUS_ISM[estatus] || ESTATUS_ISM.sin_reportar} />;
 
-// Tarjeta En vivo: crear, una segunda acción, alertas y hora del último refresco
-// soloAcciones: solo los botones (vista del supervisor), sin alerta ni indicador En vivo
-export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion, soloAcciones = false }) {
+// Tarjeta de acciones: crear, una segunda acción opcional y la alerta principal.
+// soloAcciones: solo los botones (vista del supervisor), sin la alerta.
+// La actualización en vivo sigue funcionando por detrás sin mostrarse.
+export function AccionesCard({ alertas, onCrear, textoCrear, accion, soloAcciones = false }) {
   const tx = useTx();
-  const enLinea = useConexionEnVivo();
   const primera = alertas[0];
   const btnSx = { flex: 1, minWidth: 0, height: soloAcciones ? 34 : 30, px: 1, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
   return (
-    <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.75, ...(soloAcciones && { justifyContent: 'center' }) }}>
+    <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 1 }}>
       <Stack direction={soloAcciones ? 'column' : 'row'} spacing={0.75}>
         <Button
           size="small" variant="contained" disableElevation onClick={onCrear}
@@ -76,7 +75,7 @@ export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion
         >
           {textoCrear || tx('Crear', 'Create')}
         </Button>
-        <Button
+        {accion && <Button
           size="small" variant="outlined" onClick={accion.onClick} disabled={accion.ocupado}
           startIcon={accion.ocupado ? <CircularProgress size={12} /> : <accion.icon sx={{ fontSize: 15 }} />}
           sx={{
@@ -86,7 +85,7 @@ export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion
           }}
         >
           {accion.texto}
-        </Button>
+        </Button>}
       </Stack>
       {!soloAcciones && <>
       <Tooltip
@@ -103,12 +102,6 @@ export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion
           )}
         </Stack>
       </Tooltip>
-      <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
-        <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: enLinea ? C.green : C.faint, boxShadow: enLinea ? '0 0 0 3px #DCF5E6' : 'none', flexShrink: 0 }} title={enLinea ? '' : 'Reconectando…'} />
-        <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>
-          {enLinea ? tx('En vivo', 'Live') : tx('Reconectando', 'Reconnecting')} · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
-        </Typography>
-      </Stack>
       </>}
     </Box>
   );

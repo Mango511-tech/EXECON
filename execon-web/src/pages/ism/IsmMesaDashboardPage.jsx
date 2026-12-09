@@ -1,4 +1,4 @@
-import { CheckCircleOutlined, CloseOutlined, DownloadOutlined, ErrorOutlineOutlined, PlaceOutlined, PlayArrowOutlined, RefreshOutlined } from '@mui/icons-material';
+import { CheckCircleOutlined, CloseOutlined, DownloadOutlined, ErrorOutlineOutlined, PlaceOutlined, PlayArrowOutlined } from '@mui/icons-material';
 import {
   Alert,
   Box,
@@ -26,7 +26,7 @@ import { CAUSE_CODES } from '../../components/centro/causeCodes';
 import { ChipEstatusInc, ChipEstatusIsm, LineaTiempo } from '../../components/centro/incidentes';
 import { ESTATUS_ISM, ubicacionDe } from '../../components/centro/incidentesUtil';
 import { C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
-import { ChipPrioridad, Etiqueta, HaceCuanto, Kpi, Titulo } from '../../components/centro/ui';
+import { ChipPrioridad, Etiqueta, Kpi, Titulo } from '../../components/centro/ui';
 import useEnVivo from '../../hooks/useEnVivo';
 import useRelojLocal from '../../hooks/useRelojLocal';
 import useTx from '../../hooks/useTx';
@@ -468,7 +468,8 @@ export default function IsmMesaDashboardPage() {
     consultar().then((data) => { if (vigente) aplicar(data); }, (err) => { if (vigente) fallo(err); });
     return () => { vigente = false; };
   }, [aplicar, fallo]);
-  const enLinea = useEnVivo(useCallback(() => cargar(true), [cargar]));
+  // Se actualiza al instante por detrás (sin indicador ni botón Actualizar)
+  useEnVivo(useCallback(() => cargar(true), [cargar]));
 
   const cambiarEstatus = async (estatus) => {
     setCambiando(estatus);
@@ -534,7 +535,7 @@ export default function IsmMesaDashboardPage() {
           !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr)) minmax(0, 0.9fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
                 label={tx('Mis abiertos', 'My open')} value={abiertos.length} color={C.purple} activo={nuevos > 0}
                 foot={nuevos ? tx(`${nuevos} por aceptar`, `${nuevos} to accept`) : tx(`${enCurso.length} en atención`, `${enCurso.length} in progress`)}
@@ -554,13 +555,6 @@ export default function IsmMesaDashboardPage() {
                 label={tx('Sin asignar', 'Unassigned')} value={datos.cola.filter((i) => !i.ingeniero).length} color={C.orangeDark}
                 foot={tx(`${datos.cola.length} abiertos del equipo`, `${datos.cola.length} open in the team`)}
               />
-              <Box sx={{ ...cardSx, px: 1.75, py: 1.4, gridColumn: { xs: '1 / -1', lg: 'auto' }, display: 'flex', flexDirection: { xs: 'row', lg: 'column' }, alignItems: { xs: 'center', lg: 'stretch' }, justifyContent: 'space-between', gap: 1 }}>
-                <Button size="small" variant="outlined" onClick={() => cargar()} startIcon={<RefreshOutlined sx={{ fontSize: 16 }} />} sx={{ height: 30, borderColor: C.border, color: C.navy, fontWeight: 600, fontSize: '0.76rem' }}>{tx('Actualizar', 'Refresh')}</Button>
-                <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
-                  <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: enLinea ? C.green : C.faint, boxShadow: enLinea ? '0 0 0 3px #DCF5E6' : 'none', flexShrink: 0 }} title={enLinea ? '' : 'Reconectando…'} />
-                  <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>{enLinea ? tx('En vivo', 'Live') : tx('Reconectando', 'Reconnecting')} · <HaceCuanto desde={actualizado} /></Typography>
-                </Stack>
-              </Box>
             </Box>
 
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '250px minmax(0, 1fr)', xl: '280px minmax(0, 1fr)' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
