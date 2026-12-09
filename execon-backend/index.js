@@ -8,6 +8,7 @@ const ExcelJS = require('exceljs');
 const pool = require('./db/pool');
 const { setEstatusJornada, leerEstatus, ESTATUS_DE_SUPERVISOR } = require('./db/jornada');
 const verificarToken = require('./middleware/auth');
+const { errorContrasena } = require('./utils/contrasena');
 const { permitirRoles } = require('./middleware/auth');
 
 const authRoutes = require('./routes/auth.routes');
@@ -207,8 +208,9 @@ app.post('/api/usuarios', async (request, response) => {
       return response.status(400).json({ message: 'Ingresa un correo electrónico válido.' });
     }
 
-    if (String(contrasena).length < 8) {
-      return response.status(400).json({ message: 'La contraseña debe tener al menos 8 caracteres.' });
+    const reglaContrasena = errorContrasena(contrasena);
+    if (reglaContrasena) {
+      return response.status(400).json({ message: reglaContrasena });
     }
 
     if (!ROLES_PERMITIDOS.includes(rolLimpio)) {

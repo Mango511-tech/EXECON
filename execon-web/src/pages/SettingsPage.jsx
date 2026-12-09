@@ -8,6 +8,7 @@ import DistributorLayout from '../layouts/DistributorLayout';
 import IsmLayout from '../layouts/IsmLayout';
 import api from '../api/client';
 import { usePreferences } from '../context/PreferencesContext';
+import { REGLAS_CONTRASENA, errorContrasena } from '../services/contrasena';
 
 const SECTIONS = ['cuenta', 'apariencia', 'idioma', 'preferencias', 'seguridad'];
 const LABELS = {
@@ -86,8 +87,9 @@ export default function SettingsPage({ layout = 'supervisor' }) {
     if (password.nueva !== password.confirmar) {
       setMessage({ severity: 'error', text: text('Las contraseñas no coinciden.', 'Passwords do not match.') }); return;
     }
-    if (password.nueva.length < 8 || new TextEncoder().encode(password.nueva).length > 72) {
-      setMessage({ severity: 'error', text: text('Usa al menos 8 caracteres y como máximo 72 bytes UTF-8.', 'Use at least 8 characters and at most 72 UTF-8 bytes.') }); return;
+    const reglaContrasena = errorContrasena(password.nueva, text);
+    if (reglaContrasena) {
+      setMessage({ severity: 'error', text: reglaContrasena }); return;
     }
     if (password.actual === password.nueva) {
       setMessage({ severity: 'error', text: text('La nueva contraseña debe ser diferente.', 'The new password must be different.') }); return;
@@ -171,6 +173,7 @@ export default function SettingsPage({ layout = 'supervisor' }) {
               ['confirmar',text('Confirmar nueva contraseña','Confirm new password'),'new-password'],
             ].map(([key,label,autoComplete]) => <TextField key={key} label={label} type="password" autoComplete={autoComplete} required disabled={busy}
               value={password[key]} onChange={(event) => setPassword((current) => ({ ...current, [key]: event.target.value }))}
+              helperText={key === 'nueva' ? text(REGLAS_CONTRASENA.es, REGLAS_CONTRASENA.en) : undefined}
               slotProps={{ htmlInput: { minLength: key === 'actual' ? undefined : 8 } }} />)}
             <Button variant="contained" type="submit" disabled={busy}>{busy ? text('Guardando…','Saving…') : text('Cambiar contraseña','Change password')}</Button>
           </Stack>}

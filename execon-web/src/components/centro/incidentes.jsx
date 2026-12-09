@@ -102,7 +102,7 @@ export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion
       <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
         <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: C.green, boxShadow: '0 0 0 3px #DCF5E6', flexShrink: 0 }} />
         <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>
-          {tx('En vivo · cada 30 s', 'Live · every 30 s')} · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
+          {tx('En vivo', 'Live')} · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
         </Typography>
       </Stack>
     </Box>
@@ -110,26 +110,56 @@ export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion
 }
 
 // Menú para elegir a quién asignar: primero los libres en mesa
+// Disponibilidad de los ISM/MESA (motivo = por qué no se les puede asignar).
+// Se consulta al abrir el menú o el formulario; el servidor vuelve a validar al guardar.
+function useDisponibilidad(activo) {
+  const [mapa, setMapa] = useState({});
+  useEffect(() => {
+    if (!activo) return undefined;
+    let vigente = true;
+    api.get('/incidentes/disponibilidad').then(
+      (res) => {
+        if (!vigente) return;
+        setMapa(Object.fromEntries((res.data?.data || []).map((d) => [d.id, d])));
+      },
+      () => {},
+    );
+    return () => { vigente = false; };
+  }, [activo]);
+  return mapa;
+}
+
+const textoCarga = (d, tx) => (d?.abiertos ? tx(`${d.abiertos} onsite abierto`, `${d.abiertos} open onsite`) : '');
+
 export function MenuAsignar({ anchor, onClose, libres, tecnicos = [], onElegir }) {
   const tx = useTx();
+  const disp = useDisponibilidad(Boolean(anchor));
   const idsLibres = new Set(libres.map((l) => l.id));
-  const otros = tecnicos.filter((t) => !idsLibres.has(t.id));
+  const motivo = (id) => disp[id]?.motivo || null;
+  const otros = tecnicos
+    .filter((t) => !idsLibres.has(t.id))
+    .sort((a, b) => Number(Boolean(motivo(a.id))) - Number(Boolean(motivo(b.id))));
   return (
     <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={onClose} slotProps={{ paper: { sx: { maxHeight: 360, minWidth: 240 } } }}>
       <ListSubheader sx={{ lineHeight: '30px', fontSize: '0.68rem', fontWeight: 700, color: C.greenText }}>{tx('Libres en mesa', 'Free at desk')}</ListSubheader>
       {libres.length === 0 && <MenuItem disabled sx={{ fontSize: '0.78rem' }}>{tx('Nadie libre en mesa ahora', 'Nobody free at desk now')}</MenuItem>}
       {libres.map((l) => (
-        <MenuItem key={`l${l.id}`} onClick={() => onElegir(l.id)} sx={{ fontSize: '0.8rem', gap: 1 }}>
+        <MenuItem key={`l${l.id}`} disabled={Boolean(motivo(l.id))} onClick={() => onElegir(l.id)} sx={{ fontSize: '0.8rem', gap: 1 }}>
           {l.nombre}
           <Typography component="span" sx={{ ml: 'auto', fontSize: '0.68rem', color: C.muted }}>
-            {[l.plaza, minutosTexto(l.minutosEnMesa)].filter(Boolean).join(' · ')}
+            {motivo(l.id) || [l.plaza, minutosTexto(l.minutosEnMesa)].filter(Boolean).join(' · ')}
           </Typography>
         </MenuItem>
       ))}
       {otros.length > 0 && <Divider />}
       {otros.length > 0 && <ListSubheader sx={{ lineHeight: '30px', fontSize: '0.68rem', fontWeight: 700 }}>{tx('Otros ISM/MESA', 'Other ISM/Desk')}</ListSubheader>}
       {otros.map((t) => (
-        <MenuItem key={`t${t.id}`} onClick={() => onElegir(t.id)} sx={{ fontSize: '0.8rem' }}>{getNombreUsuario(t)}</MenuItem>
+        <MenuItem key={`t${t.id}`} disabled={Boolean(motivo(t.id))} onClick={() => onElegir(t.id)} sx={{ fontSize: '0.8rem', gap: 1.5 }}>
+          {getNombreUsuario(t)}
+          <Typography component="span" sx={{ ml: 'auto', fontSize: '0.68rem', color: motivo(t.id) ? C.redText : C.muted }}>
+            {motivo(t.id) || textoCarga(disp[t.id], tx)}
+          </Typography>
+        </MenuItem>
       ))}
     </Menu>
   );
@@ -277,6 +307,25 @@ export function DetalleIncidente({ incidente, onClose, onEditar }) {
   Crear (incidente = null) o editar. Montar solo mientras está abierto.
   Mismas opciones para supervisor y distribuidor.
 */
+// Opciones de técnico: los no disponibles salen deshabilitados con el motivo
+// (el que ya tenía el incidente se conserva aunque hoy no esté disponible).
+function tecnicosConMotivo(lista, idActual, nombreActual, disp, tx) {
+  const todos = idActual && !lista.some((p) => p.id === idActual) ? [{ id: idActual, nombre: nombreActual || `ID ${idActual}` }, ...lista] : lista;
+  return [...todos]
+    .sort((a, b) => Number(Boolean(disp[a.id]?.motivo)) - Number(Boolean(disp[b.id]?.motivo)))
+    .map((p) => {
+      const motivo = p.id === idActual ? null : disp[p.id]?.motivo;
+      return (
+        <MenuItem key={p.id} value={p.id} disabled={Boolean(motivo)} sx={{ gap: 1.5 }}>
+          {getNombreUsuario(p)}
+          <Typography component="span" sx={{ ml: 'auto', fontSize: '0.7rem', color: motivo ? C.redText : C.muted }}>
+            {motivo || textoCarga(disp[p.id], tx)}
+          </Typography>
+        </MenuItem>
+      );
+    });
+}
+
 export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, onMensaje }) {
   const tx = useTx();
   const [original] = useState(() => ({
@@ -293,6 +342,7 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
   const [form, setForm] = useState(original);
   const [apoyos, setApoyos] = useState({ disponible: null, lista: [] });
   const [guardando, setGuardando] = useState(false);
+  const disp = useDisponibilidad(true);
 
   useEffect(() => {
     let vigente = true;
@@ -359,7 +409,7 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
   const selector = (campo, label, opciones, extra) => (
     <FormControl fullWidth size="small" disabled={extra?.disabled}>
       <InputLabel id={`inc-${campo}`}>{label}</InputLabel>
-      <Select labelId={`inc-${campo}`} label={label} value={form[campo]} onChange={extra?.onChange || cambiar(campo)} sx={{ borderRadius: 2 }}>
+      <Select labelId={`inc-${campo}`} label={label} value={form[campo]} onChange={extra?.onChange || cambiar(campo)} renderValue={extra?.renderValue} sx={{ borderRadius: 2 }}>
         {opciones}
       </Select>
     </FormControl>
@@ -390,8 +440,11 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
             </Stack>
             {selector('tecnicoId', tx('Técnico ISM/MESA', 'ISM/Desk technician'), [
               <MenuItem key="ninguno" value="" disabled={form.estatus === 'FINALIZADO' && Boolean(original.tecnicoId)}><em>{tx('Sin asignar', 'Unassigned')}</em></MenuItem>,
-              ...personas(tecnicos, original.tecnicoId, incidente?.ingeniero),
-            ], { onChange: cambiarTecnico })}
+              ...tecnicosConMotivo(tecnicos, original.tecnicoId, incidente?.ingeniero, form.estatus === 'FINALIZADO' ? {} : disp, tx),
+            ], {
+              onChange: cambiarTecnico,
+              renderValue: (v) => (v ? getNombreUsuario(tecnicos.find((t) => t.id === v)) || incidente?.ingeniero || `ID ${v}` : <em>{tx('Sin asignar', 'Unassigned')}</em>),
+            })}
             <Box>
               {selector('apoyoId', tx('Distribuidor de apoyo (opcional)', 'Support distributor (optional)'), [
                 <MenuItem key="ninguno" value=""><em>{tx('Ninguno', 'None')}</em></MenuItem>,

@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 
 const pool = require('../db/pool');
 const verificarToken = require('../middleware/auth');
+const { errorContrasena } = require('../utils/contrasena');
 
 const router = express.Router();
 
@@ -599,12 +600,9 @@ router.patch('/cambiar-contrasena', async (request, response) => {
       });
     }
 
-    if (nuevaContrasena.length < 8) {
-      return response.status(400).json({
-        success: false,
-        message:
-          'La nueva contraseña debe tener al menos 8 caracteres.',
-      });
+    const reglaContrasena = errorContrasena(nuevaContrasena);
+    if (reglaContrasena) {
+      return response.status(400).json({ success: false, message: reglaContrasena });
     }
 
     // Evita aceptar contraseñas que excedan el límite de bcrypt.

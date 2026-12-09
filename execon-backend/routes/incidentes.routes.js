@@ -4,6 +4,14 @@ const verificarToken = require('../middleware/auth');
 const { permitirRoles } = require('../middleware/auth');
 const { setEstatusJornada } = require('../db/jornada');
 const { ES_DISTRIBUIDOR, hayColumnaApoyo, sqlApoyo, leerApoyo } = require('../db/apoyo');
+const { listarDisponibilidad, motivoNoAsignable } = require('../db/disponibilidad');
+
+// La retro del ISM se guarda al final de la descripción con esta marca.
+const MARCA_RETRO = '[Retroalimentación]:';
+const tieneRetro = (texto) => {
+  const partes = String(texto || '').split(MARCA_RETRO);
+  return partes.length > 1 && partes[partes.length - 1].trim().length > 0;
+};
 
 const router = express.Router();
 router.use(verificarToken);
@@ -38,6 +46,49 @@ router.get('/distribuidores', permitirRoles('admin', 'supervisor', 'distribuidor
   } catch (error) {
     console.error('Error al consultar distribuidores:', error);
     return res.status(500).json({ success: false, message: 'No fue posible consultar los distribuidores.' });
+  }
+});
+
+/* =========================================================
+   GET /api/incidentes/disponibilidad
+   ISM/MESA con el motivo por el que no se les puede asignar (null = asignable).
+   ========================================================= */
+router.get('/disponibilidad', permitirRoles('admin', 'supervisor', 'distribuidor'), async (req, res) => {
+  try {
+    return res.json({ success: true, data: await listarDisponibilidad() });
+  } catch (error) {
+    console.error('Error al consultar disponibilidad:', error);
+    return res.status(500).json({ success: false, message: 'No fue posible consultar la disponibilidad.' });
+  }
+});
+
+/* =========================================================
+   GET /api/incidentes/cambios
+   Firma ligera de lo que ven las pantallas (incidentes abiertos o de hoy,
+   estatus de jornada y planeación). Las pantallas la consultan cada 10 s y
+   solo recargan todo cuando cambia.
+   ========================================================= */
+router.get('/cambios', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA'), async (req, res) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT md5(
+        COALESCE((
+          SELECT string_agg(
+            i.id || ':' || COALESCE(i.estatus, '') || ':' || COALESCE(i.id_ism_asignado, 0) || ':' ||
+            COALESCE(i.prioridad, '') || ':' || COALESCE(i.folio, '') || ':' || COALESCE(i.inicio_atencion::text, ''),
+            ',' ORDER BY i.id)
+          FROM public.incidentes i
+          WHERE COALESCE(i.estatus, '') <> 'FINALIZADO' OR i.finalizado_en >= CURRENT_DATE OR i.creado_en >= CURRENT_DATE
+        ), '') || '|' ||
+        COALESCE((SELECT COUNT(*) || ':' || MAX(id) FROM public.incidentes), '') || '|' ||
+        COALESCE((SELECT COUNT(*) || ':' || MAX(actualizado_en)::text FROM public.registros_jornada WHERE fecha = CURRENT_DATE), '') || '|' ||
+        COALESCE((SELECT COUNT(*) || ':' || MAX(id) FROM public.planeacion_eventos), '')
+      ) AS firma
+    `);
+    return res.json({ success: true, firma: rows[0].firma });
+  } catch (error) {
+    console.error('Error al consultar cambios:', error);
+    return res.status(500).json({ success: false, message: 'No fue posible consultar los cambios.' });
   }
 });
 
@@ -144,6 +195,11 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
 
     const prioridadLimpia = normalizarPrioridad(prioridad);
     const estatusInicial = estatusSolicitado || (parsedIsmId ? 'EN ATENCION' : 'PENDIENTE');
+
+    if (parsedIsmId && estatusInicial !== 'FINALIZADO') {
+      const motivo = await motivoNoAsignable(parsedIsmId);
+      if (motivo) return res.status(409).json({ success: false, message: motivo });
+    }
 
     const result = await pool.query(
       `
@@ -285,6 +341,28 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
       return res.status(403).json({ success: false, message: 'No tienes permisos para realizar esta actualización.' });
     }
 
+    const actual = await pool.query(
+      'SELECT id_ism_asignado, COALESCE(estatus, \'PENDIENTE\') AS estatus FROM public.incidentes WHERE id = $1',
+      [incidenteId],
+    );
+    if (actual.rowCount === 0) {
+      return res.status(404).json({ success: false, message: 'Incidente no encontrado.' });
+    }
+    const previo = actual.rows[0];
+
+    // Solo se asigna a quien está disponible (no en comida, offline, fuera de jornada,
+    // proyecto o vacaciones) y con menos de 2 onsites abiertos.
+    const estatusFinal = estatusLimpio || previo.estatus;
+    if (parsedIsmId && parsedIsmId !== previo.id_ism_asignado && estatusFinal !== 'FINALIZADO') {
+      const motivo = await motivoNoAsignable(parsedIsmId, incidenteId);
+      if (motivo) return res.status(409).json({ success: false, message: motivo });
+    }
+
+    // El ISM no puede concluir sin dejar la retroalimentación.
+    if (isIsm && estatusLimpio === 'FINALIZADO' && previo.estatus !== 'FINALIZADO' && !tieneRetro(descripcion)) {
+      return res.status(400).json({ success: false, message: 'Escribe la retroalimentación antes de concluir el incidente.' });
+    }
+
     const apoyo = await leerApoyo(body);
     if (apoyo.error) return res.status(apoyo.error.status).json(apoyo.error.body);
 
@@ -366,8 +444,17 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
       const fila = result.rows[0];
       if (estatusLimpio === 'EN ATENCION' && fila.id_ism_asignado) {
         await setEstatusJornada(fila.id_ism_asignado, 'campo');
-      } else if (estatusLimpio === 'FINALIZADO' && isIsm) {
-        await setEstatusJornada(req.usuario.id, 'mesa');
+      } else if (estatusLimpio === 'FINALIZADO' && fila.id_ism_asignado) {
+        // Quien cierre el incidente (ISM, supervisor o distribuidor), el ISM regresa a mesa
+        // si ya no tiene otro onsite en atención y seguía en campo.
+        const sigue = await pool.query(
+          `SELECT
+             EXISTS (SELECT 1 FROM public.incidentes WHERE id_ism_asignado = $1 AND estatus = 'EN ATENCION') AS otro,
+             (SELECT estatus FROM public.registros_jornada WHERE id_ingeniero = $1 AND fecha = CURRENT_DATE) AS jornada`,
+          [fila.id_ism_asignado],
+        );
+        const { otro, jornada } = sigue.rows[0];
+        if (!otro && jornada === 'campo') await setEstatusJornada(fila.id_ism_asignado, 'mesa');
       }
     } catch (syncError) {
       console.error('No se pudo sincronizar el estatus del ISM:', syncError);

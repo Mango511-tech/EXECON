@@ -28,6 +28,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useSearchParams } from 'react-router-dom';
 
 import api from '../../api/client';
+import useCambios from '../../hooks/useCambios';
 import usePolling from '../../hooks/usePolling';
 import DashboardLayout from '../../layouts/DashboardLayout';
 import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
@@ -124,7 +125,7 @@ function LiveCard({ actualizado, alertas, onRefresh, onExport, refrescando }) {
         <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: C.green, boxShadow: '0 0 0 3px #DCF5E6', flexShrink: 0 }} />
         <Etiqueta color={C.greenText}>En vivo</Etiqueta>
         <Typography noWrap sx={{ fontSize: '0.7rem', color: C.muted }}>
-          · cada 30 s · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
+          · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
         </Typography>
       </Stack>
 
@@ -634,6 +635,7 @@ function CentroOperacionesPage() {
 
   // Se refresca cada 30 s solo en la vista Hoy y con la pestaña del navegador visible
   usePolling(useCallback(() => { if (vista === 'hoy') cargar(true); }, [cargar, vista]), 30000);
+  useCambios(useCallback(() => { if (vista === 'hoy') cargar(true); }, [cargar, vista]));
 
   const exportar = () => {
     if (!datos) return;

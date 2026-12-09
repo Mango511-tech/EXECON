@@ -51,6 +51,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DashboardLayout from '../layouts/DashboardLayout';
 import { usePreferences } from '../context/PreferencesContext';
+import { REGLAS_CONTRASENA, errorContrasena } from '../services/contrasena';
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/+$/, '');
 
@@ -440,8 +441,9 @@ export default function UserManagementPage() {
       return;
     }
 
-    if (createForm.contrasena.length < 8) {
-      setMessage({ severity: 'error', text: 'La contraseña debe tener al menos 8 caracteres.' });
+    const reglaContrasena = errorContrasena(createForm.contrasena);
+    if (reglaContrasena) {
+      setMessage({ severity: 'error', text: reglaContrasena });
       return;
     }
 
@@ -758,6 +760,7 @@ export default function UserManagementPage() {
               value={createForm.contrasena}
               onChange={(e) => handleCreateField('contrasena', e.target.value)}
               disabled={busy}
+              helperText={REGLAS_CONTRASENA.es}
               slotProps={{
                 htmlInput: { minLength: 8 },
                 input: { sx: { bgcolor: '#F8FAFC', borderRadius: 2, fontSize: '0.84rem' } },

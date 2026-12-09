@@ -14,18 +14,19 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 
 import api from '../../api/client';
 import { ChipEstatusInc, ChipEstatusIsm, LineaTiempo } from '../../components/centro/incidentes';
 import { ESTATUS_ISM, ubicacionDe } from '../../components/centro/incidentesUtil';
 import { C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
 import { ChipPrioridad, Etiqueta, HaceCuanto, Kpi, Titulo } from '../../components/centro/ui';
+import useCambios from '../../hooks/useCambios';
 import usePolling from '../../hooks/usePolling';
 import useTx from '../../hooks/useTx';
 import IsmLayout from '../../layouts/IsmLayout';
 
-const REFRESCO_MS = 10000;
+const REFRESCO_MS = 30000; // los cambios llegan antes por useCambios
 const MARCA_NOTA = '[Retroalimentación]:';
 
 // Opciones de estatus del ISM -> grupo con el que las guarda el backend (db/jornada.js).
@@ -290,6 +291,8 @@ function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
   const [nota, setNota] = useState('');
   const [texto, ...notas] = String(i.descripcion || '').split(MARCA_NOTA).map((p) => p.trim());
   const editable = mio && i.estatus !== 'FINALIZADO';
+  const concluir = editable && !porIniciar(i);
+  const faltaRetro = concluir && !nota.trim();
   const dato = (l, v) => (
     <Box sx={{ minWidth: 0 }}>
       <Etiqueta>{l}</Etiqueta>
@@ -328,8 +331,9 @@ function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
           )}
           {editable && (
             <TextField
-              label={tx('Solución aplicada / retroalimentación', 'Resolution / feedback')}
+              label={concluir ? tx('Retroalimentación *', 'Feedback *') : tx('Solución aplicada / retroalimentación', 'Resolution / feedback')}
               placeholder={tx('Acciones realizadas, equipo reemplazado…', 'Actions taken, replaced equipment…')}
+              helperText={concluir ? tx('Obligatoria para concluir el incidente.', 'Required to complete the incident.') : undefined}
               value={nota} onChange={(e) => setNota(e.target.value)} multiline minRows={2} fullWidth size="small"
               sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
             />
@@ -342,10 +346,42 @@ function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
           <Button variant="contained" disableElevation disabled={guardando} onClick={() => onGuardar(i, 'EN ATENCION', nota)} sx={{ ...botonSx, borderRadius: 2 }}>{tx('Iniciar atención', 'Start work')}</Button>
         )}
         {editable && !porIniciar(i) && (
-          <Button variant="contained" disableElevation disabled={guardando} onClick={() => onGuardar(i, 'FINALIZADO', nota)} sx={{ ...concluirSx, borderRadius: 2 }}>
+          <Button variant="contained" disableElevation disabled={guardando || faltaRetro} title={faltaRetro ? tx('Escribe la retroalimentación para concluir', 'Write the feedback to complete') : undefined} onClick={() => onGuardar(i, 'FINALIZADO', nota)} sx={{ ...concluirSx, borderRadius: 2 }}>
             {guardando ? <CircularProgress size={18} color="inherit" /> : tx('Concluir servicio', 'Complete service')}
           </Button>
         )}
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// Pop-up al recibir un incidente nuevo (asignado por supervisor o distribuidor).
+function AvisoAsignados({ lista, onClose, onVer }) {
+  const tx = useTx();
+  return (
+    <Dialog open={lista.length > 0} onClose={onClose} maxWidth="xs" fullWidth slotProps={{ paper: { sx: { borderRadius: 2.5 } } }}>
+      <DialogTitle sx={{ fontWeight: 800, fontSize: '1rem', color: C.text, pb: 1 }}>
+        {lista.length > 1 ? tx(`${lista.length} incidentes nuevos asignados`, `${lista.length} new incidents assigned`) : tx('Nuevo incidente asignado', 'New incident assigned')}
+      </DialogTitle>
+      <DialogContent sx={{ pb: 1 }}>
+        <Stack spacing={1}>
+          {lista.map((i) => (
+            <Stack key={i.id} direction="row" spacing={1.25} sx={{ alignItems: 'center', p: 1.25, borderRadius: 2, bgcolor: C.soft, borderLeft: `3px solid ${(PRIORIDAD[i.prioridad] || PRIORIDAD.P3).color}` }}>
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <Typography sx={{ fontFamily: MONO, fontWeight: 800, color: C.blue, fontSize: '0.9rem' }}>{i.folio}</Typography>
+                  <ChipPrioridad prioridad={i.prioridad} />
+                </Stack>
+                <Typography noWrap sx={{ fontSize: '0.8rem', fontWeight: 600, color: C.text, mt: 0.3 }}>{i.resumen}</Typography>
+                <Typography noWrap sx={{ fontSize: '0.7rem', color: C.muted }}>{ubicacionDe(i, tx)}</Typography>
+              </Box>
+              <Button size="small" variant="contained" disableElevation onClick={() => onVer(i)} sx={{ ...botonSx, height: 30, px: 2 }}>{tx('Ver', 'View')}</Button>
+            </Stack>
+          ))}
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={onClose} sx={{ textTransform: 'none', color: C.muted, fontWeight: 700 }}>{tx('Cerrar', 'Close')}</Button>
       </DialogActions>
     </Dialog>
   );
@@ -362,8 +398,16 @@ export default function IsmMesaDashboardPage() {
   const [cambiando, setCambiando] = useState(null); // estatus que se está guardando
   const [guardando, setGuardando] = useState(false);
   const [detalle, setDetalle] = useState(null);
+  const [asignados, setAsignados] = useState([]); // pop-up de incidentes recién asignados
+  const misAbiertos = useRef(null);
 
   const aplicar = useCallback((data) => {
+    const abiertosAhora = (data.incidentes || []).filter((i) => i.estatus !== 'FINALIZADO');
+    if (misAbiertos.current) {
+      const nuevos = abiertosAhora.filter((i) => !misAbiertos.current.has(i.id));
+      if (nuevos.length) setAsignados((prev) => [...prev.filter((p) => !nuevos.some((n) => n.id === p.id)), ...nuevos]);
+    }
+    misAbiertos.current = new Set(abiertosAhora.map((i) => i.id));
     setDatos(data);
     setActualizado(Date.now());
     setError('');
@@ -377,6 +421,7 @@ export default function IsmMesaDashboardPage() {
     return () => { vigente = false; };
   }, [aplicar, fallo]);
   usePolling(useCallback(() => cargar(true), [cargar]), REFRESCO_MS);
+  useCambios(useCallback(() => cargar(true), [cargar]));
 
   const cambiarEstatus = async (estatus) => {
     setCambiando(estatus);
@@ -490,6 +535,10 @@ export default function IsmMesaDashboardPage() {
           guardando={guardando} onClose={() => setDetalle(null)} onGuardar={guardarIncidente}
         />
       )}
+      <AvisoAsignados
+        lista={asignados} onClose={() => setAsignados([])}
+        onVer={(i) => { setAsignados([]); setDetalle(i); }}
+      />
       <Snackbar open={Boolean(mensaje)} autoHideDuration={3500} onClose={() => setMensaje(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
         {mensaje ? <Alert severity={mensaje.tipo} onClose={() => setMensaje(null)} sx={{ fontSize: '0.8rem' }}>{mensaje.texto}</Alert> : <span />}
       </Snackbar>

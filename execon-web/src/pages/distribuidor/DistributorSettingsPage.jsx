@@ -20,6 +20,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import api from '../../api/client';
 import DistributorLayout from '../../layouts/DistributorLayout';
+import { REGLAS_CONTRASENA, errorContrasena } from '../../services/contrasena';
 
 const SECCIONES = [
   { value: 'perfil', label: 'Mi cuenta' },
@@ -321,11 +322,9 @@ function DistributorSettingsPage() {
       return;
     }
 
-    if (passwords.nueva.length < 8) {
-      setMessage({
-        severity: 'warning',
-        text: 'La nueva contraseña debe tener al menos 8 caracteres.',
-      });
+    const reglaContrasena = errorContrasena(passwords.nueva);
+    if (reglaContrasena) {
+      setMessage({ severity: 'warning', text: reglaContrasena });
       return;
     }
 
@@ -553,7 +552,7 @@ function DistributorSettingsPage() {
                         disabled={busy}
                         required
                         fullWidth
-                        helperText="Mínimo 8 caracteres."
+                        helperText={REGLAS_CONTRASENA.es}
                       />
 
                       <TextField
