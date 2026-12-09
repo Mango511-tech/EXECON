@@ -29,6 +29,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import api from '../../api/client';
 import useEnVivo, { useConexionEnVivo } from '../../hooks/useEnVivo';
+import useRelojLocal from '../../hooks/useRelojLocal';
 import DashboardLayout from '../../layouts/DashboardLayout';
 import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
 import { Avatar, ChipPrioridad, Etiqueta, HaceCuanto, Kpi, Titulo } from '../../components/centro/ui';
@@ -575,13 +576,15 @@ function CentroOperacionesPage() {
   const vista = searchParams.get('vista') === 'tendencias' ? 'tendencias' : 'hoy';
   const turno = searchParams.get('turno') || '';
 
-  const [datos, setDatos] = useState(null);
+  const [datosServidor, setDatos] = useState(null);
   const [alertas, setAlertas] = useState([]);
   const [aviso, setAviso] = useState(null);
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
   const [actualizado, setActualizado] = useState(null);
+  // Los contadores de minutos avanzan con un reloj local, sin consultar al servidor
+  const datos = useRelojLocal(datosServidor, actualizado);
   const vistas = useRef(null);
 
   const setParam = useCallback((clave, valor) => {

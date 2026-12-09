@@ -52,6 +52,7 @@ import ThTabla from '../components/centro/ThTabla';
 import { Avatar, ChipPrioridad, Etiqueta, Kpi, Titulo } from '../components/centro/ui';
 import { usePreferences } from '../context/PreferencesContext';
 import useEnVivo from '../hooks/useEnVivo';
+import useRelojLocal from '../hooks/useRelojLocal';
 import useTabla from '../hooks/useTabla';
 import useTx from '../hooks/useTx';
 import DashboardLayout from '../layouts/DashboardLayout';
@@ -427,12 +428,14 @@ export default function OnsiteDistributionPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const vista = searchParams.get('vista') === 'historial' ? 'historial' : 'curso';
 
-  const [datos, setDatos] = useState(null);
+  const [datosServidor, setDatos] = useState(null);
   const [tecnicos, setTecnicos] = useState([]);
   const [alertas, setAlertas] = useState([]);
   const [aviso, setAviso] = useState(null);
   const [error, setError] = useState('');
   const [actualizado, setActualizado] = useState(null);
+  // Los contadores de minutos avanzan con un reloj local, sin consultar al servidor
+  const datos = useRelojLocal(datosServidor, actualizado);
   const vistas = useRef(null);
 
   // Asignación

@@ -8,8 +8,7 @@ import { useEffect, useRef, useState } from 'react';
   - Si la conexión se cae, reintenta con espera creciente (1 s … 30 s) y, al
     volver, recarga una vez por si se perdió algo.
   - Al regresar a la pestaña también recarga una vez.
-  - Una vez por minuto (con la pestaña visible) recarga para que avancen los
-    contadores de tiempo ("abierto hace 12 min").
+  - No hay recargas periódicas: los contadores de tiempo avanzan con useRelojLocal.
 */
 const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/+$/, '');
 const oyentes = new Set();
@@ -132,11 +131,7 @@ export default function useEnVivo(recargar, tipos = null) {
     oyentes.add(oyente);
     estados.add(setEnLinea);
     conectar();
-    const minuto = setInterval(() => {
-      if (!document.hidden) saved.current(true);
-    }, 60000);
     return () => {
-      clearInterval(minuto);
       oyentes.delete(oyente);
       estados.delete(setEnLinea);
       if (!oyentes.size) desconectar();

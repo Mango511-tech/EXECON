@@ -28,6 +28,7 @@ import { ESTATUS_ISM, ubicacionDe } from '../../components/centro/incidentesUtil
 import { C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
 import { ChipPrioridad, Etiqueta, HaceCuanto, Kpi, Titulo } from '../../components/centro/ui';
 import useEnVivo from '../../hooks/useEnVivo';
+import useRelojLocal from '../../hooks/useRelojLocal';
 import useTx from '../../hooks/useTx';
 import IsmLayout from '../../layouts/IsmLayout';
 
@@ -436,8 +437,10 @@ const consultar = () => api.get('/jornada/mi-dia').then((res) => res.data.data);
 
 export default function IsmMesaDashboardPage() {
   const tx = useTx();
-  const [datos, setDatos] = useState(null);
+  const [datosServidor, setDatos] = useState(null);
   const [actualizado, setActualizado] = useState(null);
+  // Los contadores de minutos avanzan con un reloj local, sin consultar al servidor
+  const datos = useRelojLocal(datosServidor, actualizado);
   const [error, setError] = useState('');
   const [mensaje, setMensaje] = useState(null);
   const [cambiando, setCambiando] = useState(null); // estatus que se está guardando

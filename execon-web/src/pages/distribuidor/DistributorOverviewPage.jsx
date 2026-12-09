@@ -16,6 +16,7 @@ import { MIN_CRITICO_SIN_ASIGNAR, calcularAlertas, tituloTask, ubicacionDe } fro
 import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
 import { Avatar, ChipPrioridad, Kpi, Titulo } from '../../components/centro/ui';
 import useEnVivo from '../../hooks/useEnVivo';
+import useRelojLocal from '../../hooks/useRelojLocal';
 import useTx from '../../hooks/useTx';
 import DistributorLayout from '../../layouts/DistributorLayout';
 
@@ -204,9 +205,11 @@ function AbiertosPorEstatus({ r }) {
 
 export default function DistributorOverviewPage() {
   const tx = useTx();
-  const [datos, setDatos] = useState(null);
+  const [datosServidor, setDatos] = useState(null);
   const [error, setError] = useState('');
   const [actualizado, setActualizado] = useState(null);
+  // Los contadores de minutos avanzan con un reloj local, sin consultar al servidor
+  const datos = useRelojLocal(datosServidor, actualizado);
   const [refrescando, setRefrescando] = useState(false);
   const [asignandoId, setAsignandoId] = useState(null);
   const [menuAsignar, setMenuAsignar] = useState(null); // { anchor, incidente }
