@@ -304,7 +304,7 @@ function ColaIncidentes({ cola }) {
               <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between' }}>
                 <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>{c.sitio || 'Sin ubicación'}</Typography>
                 <Typography noWrap sx={{ fontSize: '0.68rem', fontWeight: 600, color: sinAsignar ? C.red : C.secondary }}>
-                  {sinAsignar ? 'Sin asignar' : `${c.ingeniero}${c.atendiendo ? '' : ' · por iniciar'}`}
+                  {sinAsignar ? 'Sin asignar' : c.ingeniero}
                 </Typography>
               </Stack>
             </Box>
