@@ -4,6 +4,7 @@ const verificarToken = require('../middleware/auth');
 const { permitirRoles } = require('../middleware/auth');
 const { ACTIVIDADES } = require('../db/jornada');
 const { sqlApoyo } = require('../db/apoyo');
+const { SQL_TASK, SQL_CAUSE_CODE } = require('../db/ivanti');
 
 const router = express.Router();
 const JORNADA_MINUTOS = 9 * 60;
@@ -51,6 +52,8 @@ const SQL_INCIDENTE = `
          COALESCE(NULLIF(TRIM(i.folio), ''), 'INC-' || i.id) AS folio,
          COALESCE(NULLIF(TRIM(i.resumen), ''), NULLIF(TRIM(i.descripcion), ''), 'Sin resumen') AS resumen,
          i.descripcion,
+         ${SQL_TASK} AS task,
+         ${SQL_CAUSE_CODE} AS "causeCode",
          COALESCE(NULLIF(UPPER(TRIM(i.prioridad)), ''), 'P3') AS prioridad,
          NULLIF(TRIM(i.nombre_sitio), '') AS sitio,
          NULLIF(TRIM(i.plaza), '') AS plaza,

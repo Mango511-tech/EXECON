@@ -53,8 +53,13 @@ export function demoraDe(i) {
   };
 }
 
+// Texto corto de un incidente en listas: su task de Ivanti; los anteriores sin task, su resumen.
+export function tituloTask(task, resumen) {
+  return task ? `Task ${task}` : resumen || '';
+}
+
 export function ubicacionDe(i, tx = (es) => es) {
-  return [i.sitio, i.plaza].filter(Boolean).join(' · ') || tx('Sin ubicación', 'No location');
+  return i.sitio || tx('Sin ubicación', 'No location');
 }
 
 export function calcularAlertas(incidentes, tx) {

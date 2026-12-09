@@ -23,6 +23,7 @@
 const express = require('express');
 const pool = require('../db/pool');
 const { sqlApoyo } = require('../db/apoyo');
+const { SQL_TASK } = require('../db/ivanti');
 const verificarToken = require('../middleware/auth');
 const { permitirRoles } = require('../middleware/auth');
 
@@ -87,7 +88,8 @@ const CTE_INCIDENTES = `
       i.inicio_atencion,
       CASE WHEN UPPER(TRIM(COALESCE(i.estatus, ''))) = 'FINALIZADO'
            THEN COALESCE(i.finalizado_en, i.creado_en) END AS cerrado,
-      i.id_ism_asignado AS id_ism
+      i.id_ism_asignado AS id_ism,
+      ${SQL_TASK} AS task
     FROM public.incidentes i
     WHERE ($2::text IS NULL OR TRIM(i.plaza) = $2)
   )
@@ -151,7 +153,8 @@ router.get('/hoy', soloSupervision, async (req, res) => {
           END AS "minutosSinReportar",
           actual.folio AS "incidenteFolio",
           actual.resumen AS "incidenteResumen",
-          COALESCE(actual.sitio, actual.plaza) AS "incidenteSitio",
+          actual.task AS "incidenteTask",
+          actual.sitio AS "incidenteSitio",
           COALESCE(carga.abiertos, 0) AS abiertos,
           COALESCE(carga.finalizados_hoy, 0) AS "finalizadosHoy"
         FROM ing
@@ -165,7 +168,7 @@ router.get('/hoy', soloSupervision, async (req, res) => {
           LIMIT 1
         ) pe ON TRUE
         LEFT JOIN LATERAL (
-          SELECT inc.folio, inc.resumen, inc.sitio, inc.plaza
+          SELECT inc.folio, inc.resumen, inc.task, inc.sitio, inc.plaza
           FROM inc
           WHERE inc.id_ism = ing.id AND inc.estatus = 'EN ATENCION'
           ORDER BY (inc.inicio_atencion IS NULL), inc.prioridad, inc.creado
@@ -182,7 +185,7 @@ router.get('/hoy', soloSupervision, async (req, res) => {
         `
         WITH ${CTE_INGENIEROS}, ${CTE_INCIDENTES}
         SELECT
-          inc.id, inc.folio, inc.resumen, inc.prioridad, inc.estatus,
+          inc.id, inc.folio, inc.resumen, inc.task, inc.prioridad, inc.estatus,
           inc.plaza, inc.sitio,
           (inc.inicio_atencion IS NOT NULL) AS atendiendo,
           GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(inc.inicio_atencion, inc.cerrado, NOW()) - inc.creado)) / 60))::int AS "demoraMin",
@@ -686,7 +689,7 @@ router.get('/incidentes', conDistribuidor, async (req, res) => {
         `
         WITH ${CTE_INC}
         SELECT
-          inc.id, inc.folio, inc.resumen, inc.prioridad, inc.estatus, inc.plaza, inc.sitio,
+          inc.id, inc.folio, inc.resumen, inc.task, inc.prioridad, inc.estatus, inc.plaza, inc.sitio,
           inc.id_ism AS "idIsm",
           u.nombre_completo AS ingeniero,
           i.descripcion,
@@ -819,6 +822,7 @@ router.get('/ism-ahora', conDistribuidor, async (req, res) => {
           COALESCE(NULLIF(TRIM(s.plaza_cliente), ''), actual.plaza, ultimo.plaza) AS plaza,
           actual.folio AS "incidenteFolio",
           actual.resumen AS "incidenteResumen",
+          actual.task AS "incidenteTask",
           (SELECT COUNT(*)::int FROM inc
             WHERE inc.id_ism = ing.id
               AND (inc.estatus = 'EN ATENCION' OR (inc.estatus = 'FINALIZADO' AND inc.cerrado::date = CURRENT_DATE))) AS "incidentesHoy"
@@ -842,7 +846,7 @@ router.get('/ism-ahora', conDistribuidor, async (req, res) => {
           END AS estatus
         ) est
         LEFT JOIN LATERAL (
-          SELECT inc.id, inc.folio, inc.resumen, inc.plaza
+          SELECT inc.id, inc.folio, inc.resumen, inc.task, inc.plaza
           FROM inc
           WHERE inc.id_ism = ing.id AND inc.estatus = 'EN ATENCION'
           ORDER BY (inc.inicio_atencion IS NULL), inc.prioridad, inc.creado

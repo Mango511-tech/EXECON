@@ -26,7 +26,7 @@ import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { usePreferences } from '../../context/PreferencesContext';
 import useTx from '../../hooks/useTx';
-import { ESTATUS_INC, ESTATUS_ISM, demoraDe, getNombreUsuario, ubicacionDe } from './incidentesUtil';
+import { ESTATUS_INC, ESTATUS_ISM, demoraDe, getNombreUsuario, tituloTask, ubicacionDe } from './incidentesUtil';
 import { C, MONO, cardSx, minutosTexto } from './tokens';
 import { ChipPrioridad, Etiqueta, HaceCuanto, Titulo } from './ui';
 
@@ -129,7 +129,7 @@ function useDisponibilidad(activo) {
   return mapa;
 }
 
-const textoCarga = (d, tx) => (d?.abiertos ? tx(`${d.abiertos} onsite abierto`, `${d.abiertos} open onsite`) : '');
+const textoCarga = (d, tx) => (d?.abiertos ? tx(`${d.abiertos} actividad abierta`, `${d.abiertos} open task`) : '');
 
 export function MenuAsignar({ anchor, onClose, libres, tecnicos = [], onElegir }) {
   const tx = useTx();
@@ -147,7 +147,7 @@ export function MenuAsignar({ anchor, onClose, libres, tecnicos = [], onElegir }
         <MenuItem key={`l${l.id}`} disabled={Boolean(motivo(l.id))} onClick={() => onElegir(l.id)} sx={{ fontSize: '0.8rem', gap: 1 }}>
           {l.nombre}
           <Typography component="span" sx={{ ml: 'auto', fontSize: '0.68rem', color: C.muted }}>
-            {motivo(l.id) || [l.plaza, minutosTexto(l.minutosEnMesa)].filter(Boolean).join(' · ')}
+            {motivo(l.id) || minutosTexto(l.minutosEnMesa)}
           </Typography>
         </MenuItem>
       ))}
@@ -176,7 +176,7 @@ export function MenuPendientes({ anchor, onClose, pendientes, onElegir }) {
         <MenuItem key={i.id} onClick={() => onElegir(i.id)} sx={{ fontSize: '0.8rem', gap: 1 }}>
           <Box component="span" sx={{ fontFamily: MONO, fontWeight: 700, color: C.blue, fontSize: '0.74rem' }}>{i.folio}</Box>
           <ChipPrioridad prioridad={i.prioridad} />
-          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}>{i.resumen}</Box>
+          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 160 }}>{tituloTask(i.task, i.resumen)}</Box>
         </MenuItem>
       ))}
     </Menu>
@@ -272,6 +272,7 @@ export function DetalleIncidente({ incidente, onClose, onEditar }) {
               <ChipPrioridad prioridad={i.prioridad} />
               <ChipEstatusInc estatus={i.estatus} />
             </Stack>
+            {dato('Task', i.task ? <Box component="span" sx={{ fontFamily: MONO }}>{i.task}</Box> : '—')}
             <Box>
               <Etiqueta>{tx('Resumen', 'Summary')}</Etiqueta>
               <Typography sx={{ fontSize: '0.92rem', fontWeight: 700, color: C.text }}>{i.resumen || '—'}</Typography>
@@ -288,6 +289,7 @@ export function DetalleIncidente({ incidente, onClose, onEditar }) {
               {dato(tx('Cliente', 'Customer'), i.cliente || '—')}
               {dato('ISM/MESA', i.ingeniero || tx('Sin asignar', 'Unassigned'))}
               {dato(tx('Distribuidor de apoyo', 'Support distributor'), i.distribuidorApoyo || '—')}
+              {i.causeCode && dato('Cause code', i.causeCode)}
               {i.minutosAbierto != null && dato(tx('Tiempo abierto', 'Time open'), minutosTexto(i.minutosAbierto))}
               {i.minutosAtencion != null && dato(tx('En atención', 'In progress'), minutosTexto(i.minutosAtencion))}
             </Box>
@@ -330,9 +332,9 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
   const tx = useTx();
   const [original] = useState(() => ({
     folio: incidente?.folio || '',
+    task: incidente?.task || '',
     resumen: incidente?.resumen || '',
     ubicacion: incidente?.sitio || '',
-    plaza: incidente?.plaza || '',
     cliente: incidente?.cliente || '',
     prioridad: incidente?.prioridad || 'P3',
     tecnicoId: incidente?.idIsm || '',
@@ -359,6 +361,8 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
   }, []);
 
   const cambiar = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value }));
+  // Números de Ivanti: solo dígitos
+  const cambiarNumero = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value.replace(/\D/g, '').slice(0, 30) }));
   const cambiarTecnico = (e) => {
     const tecnicoId = e.target.value;
     setForm((f) => ({
@@ -371,17 +375,22 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
 
   const guardar = async (e) => {
     e.preventDefault();
-    if (!form.folio.trim() || !form.resumen.trim()) {
-      onMensaje({ tipo: 'warning', texto: tx('El folio y el resumen del incidente son obligatorios.', 'Ticket and summary are required.') });
+    const cambioFolio = !incidente || form.folio !== original.folio;
+    if (!form.folio.trim() || (cambioFolio && !/^\d+$/.test(form.folio.trim()))) {
+      onMensaje({ tipo: 'warning', texto: tx('El número de incidente es obligatorio y solo acepta números.', 'The incident number is required and must be numeric.') });
+      return;
+    }
+    if (!incidente && !form.task.trim()) {
+      onMensaje({ tipo: 'warning', texto: tx('El número de task es obligatorio.', 'The task number is required.') });
       return;
     }
     // Al editar solo se manda lo que cambió
     const cambio = (campo) => !incidente || form[campo] !== original[campo];
     const cuerpo = {};
     if (cambio('folio')) cuerpo.folio = form.folio.trim();
-    if (cambio('resumen')) cuerpo.resumen = form.resumen.trim();
+    if (cambio('task')) cuerpo.task = form.task.trim();
+    if (cambio('resumen') && (form.resumen.trim() || incidente)) cuerpo.resumen = form.resumen.trim();
     if (cambio('ubicacion')) cuerpo.nombreSitio = form.ubicacion.trim();
-    if (cambio('plaza')) cuerpo.plaza = form.plaza.trim();
     if (cambio('cliente')) cuerpo.compania = form.cliente.trim();
     if (cambio('prioridad')) cuerpo.prioridad = form.prioridad;
     if (cambio('tecnicoId')) cuerpo.idIsmAsignado = form.tecnicoId || null;
@@ -433,8 +442,18 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
         </DialogTitle>
         <DialogContent dividers sx={{ borderColor: C.border }}>
           <Stack spacing={2} sx={{ pt: 1 }}>
-            {texto('folio', tx('Folio de asignación *', 'Assignment ticket *'), { slotProps: { input: { sx: { fontFamily: MONO } } } })}
-            {texto('resumen', tx('Resumen / asunto *', 'Summary / subject *'))}
+            <Stack direction="row" spacing={2}>
+              {texto('folio', tx('Incidente *', 'Incident *'), {
+                onChange: cambiarNumero('folio'), placeholder: '123456',
+                helperText: incidente && !/^\d*$/.test(original.folio) && form.folio === original.folio ? tx('Folio anterior, se conserva', 'Previous ticket, kept') : undefined,
+                slotProps: { htmlInput: { inputMode: 'numeric' }, input: { sx: { fontFamily: MONO } } },
+              })}
+              {texto('task', incidente ? 'Task' : 'Task *', {
+                onChange: cambiarNumero('task'), placeholder: '123456',
+                slotProps: { htmlInput: { inputMode: 'numeric' }, input: { sx: { fontFamily: MONO } } },
+              })}
+            </Stack>
+            {texto('resumen', tx('Resumen (opcional)', 'Summary (optional)'))}
             <Stack direction="row" spacing={2}>
               {selector('prioridad', tx('Prioridad', 'Priority'), ['P1', 'P2', 'P3', 'P4', 'P5'].map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>))}
               {clientes
@@ -446,10 +465,7 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
                 ].map((c) => (typeof c === 'string' ? <MenuItem key={c} value={c}>{c}</MenuItem> : c)))
                 : texto('cliente', tx('Cliente', 'Customer'))}
             </Stack>
-            <Stack direction="row" spacing={2}>
-              {texto('plaza', tx('Plaza', 'Branch'))}
-              {texto('ubicacion', tx('Sitio / ubicación', 'Site / location'))}
-            </Stack>
+            {texto('ubicacion', tx('Sitio / ubicación', 'Site / location'))}
             {selector('tecnicoId', tx('Técnico ISM/MESA', 'ISM/Desk technician'), [
               <MenuItem key="ninguno" value="" disabled={form.estatus === 'FINALIZADO' && Boolean(original.tecnicoId)}><em>{tx('Sin asignar', 'Unassigned')}</em></MenuItem>,
               ...tecnicosConMotivo(tecnicos, original.tecnicoId, incidente?.ingeniero, form.estatus === 'FINALIZADO' ? {} : disp, tx),

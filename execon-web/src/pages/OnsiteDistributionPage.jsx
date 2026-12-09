@@ -48,10 +48,12 @@ import {
   usuarioEsDistribuidor,
 } from '../components/centro/incidentesUtil';
 import { AVATAR_COLORES, C, MONO, cardSx, minutosTexto } from '../components/centro/tokens';
+import ThTabla from '../components/centro/ThTabla';
 import { Avatar, ChipPrioridad, Etiqueta, Kpi, Titulo } from '../components/centro/ui';
 import { usePreferences } from '../context/PreferencesContext';
 import useCambios from '../hooks/useCambios';
 import usePolling from '../hooks/usePolling';
+import useTabla from '../hooks/useTabla';
 import useTx from '../hooks/useTx';
 import DashboardLayout from '../layouts/DashboardLayout';
 
@@ -113,18 +115,28 @@ const selectSx = { height: 30, fontSize: '0.76rem', bgcolor: '#FFFFFF', minWidth
 function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
   const tx = useTx();
   const [segmento, setSegmento] = useState('abiertos');
-  const [plaza, setPlaza] = useState('');
   const [busqueda, setBusqueda] = useState('');
 
-  const plazas = useMemo(() => [...new Set(incidentes.map((i) => i.plaza).filter(Boolean))].sort(), [incidentes]);
   const conteo = useMemo(() => Object.fromEntries(SEGMENTOS.map((s) => [s.clave, incidentes.filter(s.filtro).length])), [incidentes]);
   const visibles = useMemo(() => {
     const seg = SEGMENTOS.find((s) => s.clave === segmento);
     const q = busqueda.trim().toLowerCase();
     return incidentes.filter((i) => seg.filtro(i)
-      && (!plaza || i.plaza === plaza)
-      && (!q || [i.folio, i.resumen, i.sitio, i.plaza, i.cliente, i.ingeniero].some((v) => safeText(v).toLowerCase().includes(q))));
-  }, [incidentes, segmento, plaza, busqueda]);
+      && (!q || [i.folio, i.task, i.resumen, i.sitio, i.cliente, i.ingeniero].some((v) => safeText(v).toLowerCase().includes(q))));
+  }, [incidentes, segmento, busqueda]);
+
+  const columnas = useMemo(() => [
+    { clave: 'folio', titulo: tx('Incidente', 'Incident'), valor: (i) => i.folio },
+    { clave: 'prioridad', titulo: tx('Prior.', 'Prio.'), valor: (i) => i.prioridad, filtrable: true },
+    { clave: 'task', titulo: 'Task', valor: (i) => i.task },
+    { clave: 'cliente', titulo: tx('Cliente', 'Customer'), valor: (i) => i.cliente, filtrable: true },
+    { clave: 'ism', titulo: 'ISM/MESA', valor: (i) => i.ingeniero, filtrable: true },
+    { clave: 'estatus', titulo: tx('Estatus', 'Status'), valor: (i) => tx(ESTATUS_INC[i.estatus]?.label, ESTATUS_INC[i.estatus]?.en), filtrable: true },
+    { clave: 'demora', titulo: tx('Demora', 'Delay'), valor: (i) => i.demoraMin },
+    { clave: 'abierto', titulo: tx('Abierto', 'Open'), valor: (i) => i.minutosAbierto },
+    { clave: 'acciones', titulo: '' },
+  ], [tx]);
+  const tabla = useTabla(visibles, columnas);
 
   return (
     <Box sx={{ ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: { xs: 420, lg: 0 } }}>
@@ -138,13 +150,9 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
             </Box>
           ))}
         </Stack>
-        <Select size="small" value={plaza} displayEmpty onChange={(e) => setPlaza(e.target.value)} sx={selectSx}>
-          <MenuItem value="">{tx('Plaza: todas', 'Branch: all')}</MenuItem>
-          {plazas.map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>)}
-        </Select>
         <Box sx={{ ...buscadorSx, width: 160 }}>
           <SearchOutlined sx={{ fontSize: 16, color: C.faint }} />
-          <InputBase value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder={tx('Folio, cliente o ubicación', 'Ticket, customer or location')} sx={{ fontSize: '0.76rem', flex: 1 }} />
+          <InputBase value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder={tx('Incidente, task o cliente', 'Incident, task or customer')} sx={{ fontSize: '0.76rem', flex: 1 }} />
         </Box>
       </Stack>
 
@@ -152,24 +160,20 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
         <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr>
-              {[tx('Folio', 'Ticket'), tx('Incidente', 'Incident'), tx('Cliente', 'Customer'), 'ISM/MESA', tx('Estatus', 'Status'), tx('Demora', 'Delay'), tx('Abierto', 'Open'), ''].map((h) => (
-                <Box component="th" key={h} sx={thSx}>{h}</Box>
-              ))}
+              {columnas.map((c) => <ThTabla key={c.clave} col={c} tabla={tabla} sx={thSx}>{c.titulo}</ThTabla>)}
             </tr>
           </thead>
           <tbody>
-            {visibles.map((i) => {
+            {tabla.visibles.map((i) => {
               const color = colorTiempo(i);
               return (
                 <Box component="tr" key={i.id} sx={{ '&:hover': { bgcolor: C.soft } }}>
                   <Box component="td" sx={tdSx}>
-                    <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-                      <Box component="span" sx={{ fontFamily: MONO, fontWeight: 700, color: C.blue, fontSize: '0.74rem', maxWidth: { lg: 88, xl: 160 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.folio}>{i.folio}</Box>
-                      <ChipPrioridad prioridad={i.prioridad} />
-                    </Stack>
+                    <Box component="span" sx={{ display: 'block', fontFamily: MONO, fontWeight: 700, color: C.blue, fontSize: '0.74rem', maxWidth: { lg: 96, xl: 160 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.folio}>{i.folio}</Box>
                   </Box>
-                  <Box component="td" sx={{ ...tdSx, width: { lg: '100%' }, minWidth: { lg: 140 }, maxWidth: { xs: 210, lg: 0 } }}>
-                    <Typography noWrap title={i.resumen} sx={{ fontSize: '0.78rem', fontWeight: 600, color: C.text }}>{i.resumen}</Typography>
+                  <Box component="td" sx={tdSx}><ChipPrioridad prioridad={i.prioridad} /></Box>
+                  <Box component="td" sx={{ ...tdSx, width: { lg: '100%' }, minWidth: { lg: 110 }, maxWidth: { xs: 210, lg: 0 } }}>
+                    <Typography noWrap sx={{ fontFamily: MONO, fontSize: '0.76rem', fontWeight: 600, color: i.task ? C.text : C.faint }}>{i.task || '—'}</Typography>
                     <Typography noWrap title={ubicacionDe(i, tx)} sx={{ fontSize: '0.68rem', color: C.muted }}>{ubicacionDe(i, tx)}</Typography>
                   </Box>
                   <Box component="td" sx={{ ...tdSx, color: C.secondary, maxWidth: { xs: 130, lg: 80, xl: 150 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.cliente || ''}>{i.cliente || '—'}</Box>
@@ -213,7 +217,7 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
             })}
           </tbody>
         </Box>
-        {visibles.length === 0 && (
+        {tabla.visibles.length === 0 && (
           <Typography sx={{ textAlign: 'center', py: 6, fontSize: '0.82rem', color: C.muted }}>
             {incidentes.length === 0
               ? tx('No hay incidentes abiertos ni cerrados hoy.', 'No incidents open or closed today.')
@@ -318,22 +322,36 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return lista.filter((i) => (!estatus || normalizarEstatus(i.estatus) === estatus)
-      && (!q || [i.folio, i.resumen, i.cliente, i.ismMesa].some((v) => safeText(v).toLowerCase().includes(q))));
+      && (!q || [i.folio, i.task, i.resumen, i.cliente, i.ismMesa].some((v) => safeText(v).toLowerCase().includes(q))));
   }, [lista, busqueda, estatus]);
 
-  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / HISTORIAL_POR_PAGINA));
+  const columnas = useMemo(() => [
+    { clave: 'fecha', titulo: tx('Fecha', 'Date'), valor: (i) => i.fechaCreado || i.fecha },
+    { clave: 'folio', titulo: tx('Incidente', 'Incident'), valor: (i) => i.folio },
+    { clave: 'prioridad', titulo: tx('Prior.', 'Prio.'), valor: (i) => safeText(i.prioridad).toUpperCase(), filtrable: true },
+    { clave: 'task', titulo: 'Task', valor: (i) => i.task },
+    { clave: 'cliente', titulo: tx('Cliente', 'Customer'), valor: (i) => i.cliente, filtrable: true },
+    { clave: 'ism', titulo: 'ISM/MESA', valor: (i) => i.ismMesa, filtrable: true },
+    { clave: 'estatus', titulo: tx('Estatus', 'Status'), valor: (i) => tx(ESTATUS_INC[normalizarEstatus(i.estatus)].label, ESTATUS_INC[normalizarEstatus(i.estatus)].en), filtrable: true },
+    { clave: 'demora', titulo: tx('Demora', 'Delay'), valor: (i) => i.demoraMin },
+    { clave: 'duracion', titulo: tx('Duración', 'Duration'), valor: (i) => i.duracionMinutos || null },
+    { clave: 'acciones', titulo: '' },
+  ], [tx]);
+  const tabla = useTabla(filtrados, columnas);
+
+  const totalPaginas = Math.max(1, Math.ceil(tabla.visibles.length / HISTORIAL_POR_PAGINA));
   const paginaActual = Math.min(pagina, totalPaginas);
-  const visibles = filtrados.slice((paginaActual - 1) * HISTORIAL_POR_PAGINA, paginaActual * HISTORIAL_POR_PAGINA);
+  const visibles = tabla.visibles.slice((paginaActual - 1) * HISTORIAL_POR_PAGINA, paginaActual * HISTORIAL_POR_PAGINA);
 
   const exportar = () => descargarCsv(
     `incidentes_historial_${new Date().toISOString().slice(0, 10)}.csv`,
-    ['Fecha', 'Folio', 'Prioridad', 'Resumen', 'Cliente', 'ISM/MESA', 'Estatus', 'Demora en atención (min)', 'Duración (min)'],
-    filtrados.map((i) => [i.fecha, i.folio, i.prioridad, i.resumen, i.cliente || '', i.ismMesa || 'Sin asignar', ESTATUS_INC[normalizarEstatus(i.estatus)].label, i.demoraMin ?? '', i.duracionMinutos || '']),
+    ['Fecha', 'Incidente', 'Prioridad', 'Task', 'Resumen', 'Cliente', 'ISM/MESA', 'Estatus', 'Demora en atención (min)', 'Duración (min)', 'Cause code'],
+    tabla.visibles.map((i) => [i.fecha, i.folio, i.prioridad, i.task || '', i.resumen, i.cliente || '', i.ismMesa || 'Sin asignar', ESTATUS_INC[normalizarEstatus(i.estatus)].label, i.demoraMin ?? '', i.duracionMinutos || '', i.causeCode || '']),
   );
 
   const aDetalle = (i) => ({
-    id: i.id, folio: i.folio, resumen: i.resumen, descripcion: i.descripcion, prioridad: i.prioridad,
-    sitio: i.nombreSitio, plaza: i.plaza, cliente: i.cliente, ingeniero: i.ismMesa, idIsm: i.idIsmMesa, estatus: normalizarEstatus(i.estatus),
+    id: i.id, folio: i.folio, task: i.task, causeCode: i.causeCode, resumen: i.resumen, descripcion: i.descripcion, prioridad: i.prioridad,
+    sitio: i.nombreSitio, cliente: i.cliente, ingeniero: i.ismMesa, idIsm: i.idIsmMesa, estatus: normalizarEstatus(i.estatus),
     idDistribuidorApoyo: i.idDistribuidorApoyo, distribuidorApoyo: i.distribuidorApoyo,
     creado: i.fechaCreado, atencion: i.fechaAtencion, finalizado: i.fechaFinalizado,
   });
@@ -341,7 +359,7 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
   return (
     <Box sx={{ ...cardSx, display: 'flex', flexDirection: 'column', flex: { lg: 1 }, minHeight: { xs: 420, lg: 0 } }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', rowGap: 1 }}>
-        <Titulo sub={tx(`${filtrados.length} de ${lista.length} incidentes registrados`, `${filtrados.length} of ${lista.length} logged incidents`)}>{tx('Historial de incidentes', 'Incident history')}</Titulo>
+        <Titulo sub={tx(`${tabla.visibles.length} de ${lista.length} incidentes registrados`, `${tabla.visibles.length} of ${lista.length} logged incidents`)}>{tx('Historial de incidentes', 'Incident history')}</Titulo>
         <Box sx={{ flex: 1 }} />
         <Select size="small" value={estatus} displayEmpty onChange={(e) => { setEstatus(e.target.value); setPagina(1); }} sx={selectSx}>
           <MenuItem value="">{tx('Estatus: todos', 'Status: all')}</MenuItem>
@@ -349,7 +367,7 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
         </Select>
         <Box sx={{ ...buscadorSx, width: 220 }}>
           <SearchOutlined sx={{ fontSize: 16, color: C.faint }} />
-          <InputBase value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setPagina(1); }} placeholder={tx('Folio, incidente, cliente o ISM', 'Ticket, incident, customer or ISM')} sx={{ fontSize: '0.76rem', flex: 1 }} />
+          <InputBase value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setPagina(1); }} placeholder={tx('Incidente, task, cliente o ISM', 'Incident, task, customer or ISM')} sx={{ fontSize: '0.76rem', flex: 1 }} />
         </Box>
         {puedeExportar && (
           <Button size="small" variant="outlined" onClick={exportar} startIcon={<DownloadOutlined sx={{ fontSize: 15 }} />}
@@ -366,9 +384,7 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
           <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
-                {[tx('Fecha', 'Date'), tx('Folio', 'Ticket'), tx('Prior.', 'Prio.'), tx('Incidente', 'Incident'), tx('Cliente', 'Customer'), 'ISM/MESA', tx('Estatus', 'Status'), tx('Demora', 'Delay'), tx('Duración', 'Duration'), ''].map((h) => (
-                  <Box component="th" key={h} sx={thSx}>{h}</Box>
-                ))}
+                {columnas.map((c) => <ThTabla key={c.clave} col={c} tabla={tabla} sx={thSx}>{c.titulo}</ThTabla>)}
               </tr>
             </thead>
             <tbody>
@@ -377,7 +393,7 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
                   <Box component="td" sx={{ ...tdSx, color: C.muted }}>{fecha(i.fecha)}</Box>
                   <Box component="td" sx={{ ...tdSx, fontFamily: MONO, fontWeight: 700, color: C.blue, fontSize: '0.74rem' }}>{i.folio}</Box>
                   <Box component="td" sx={tdSx}><ChipPrioridad prioridad={safeText(i.prioridad).toUpperCase()} /></Box>
-                  <Box component="td" sx={{ ...tdSx, fontWeight: 600, maxWidth: { lg: 210, xl: 320 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.resumen}>{i.resumen || '—'}</Box>
+                  <Box component="td" sx={{ ...tdSx, fontFamily: MONO, fontWeight: 600, fontSize: '0.76rem', color: i.task ? C.text : C.faint }}>{i.task || '—'}</Box>
                   <Box component="td" sx={{ ...tdSx, color: C.secondary, maxWidth: { lg: 130, xl: 200 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.cliente || ''}>{i.cliente || '—'}</Box>
                   <Box component="td" sx={tdSx}>{i.ismMesa || <Box component="span" sx={{ color: C.faint }}>{tx('Sin asignar', 'Unassigned')}</Box>}</Box>
                   <Box component="td" sx={tdSx}><ChipEstatusInc estatus={normalizarEstatus(i.estatus)} /></Box>
@@ -507,8 +523,8 @@ export default function OnsiteDistributionPage() {
     if (!datos) return;
     descargarCsv(
       `incidentes_en_curso_${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Folio', 'Prioridad', 'Resumen', 'Ubicación', 'ISM/MESA', 'Estatus', 'Minutos abierto', 'Creado'],
-      datos.incidentes.map((i) => [i.folio, i.prioridad, i.resumen, ubicacionDe(i), i.ingeniero || 'Sin asignar', ESTATUS_INC[i.estatus].label, i.minutosAbierto, i.creado]),
+      ['Incidente', 'Prioridad', 'Task', 'Resumen', 'Cliente', 'Ubicación', 'ISM/MESA', 'Estatus', 'Demora (min)', 'Minutos abierto', 'Creado'],
+      datos.incidentes.map((i) => [i.folio, i.prioridad, i.task || '', i.resumen, i.cliente || '', ubicacionDe(i), i.ingeniero || 'Sin asignar', ESTATUS_INC[i.estatus].label, i.demoraMin ?? '', i.minutosAbierto, i.creado]),
     );
   };
 

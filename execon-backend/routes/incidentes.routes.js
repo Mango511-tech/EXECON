@@ -5,6 +5,19 @@ const { permitirRoles } = require('../middleware/auth');
 const { setEstatusJornada } = require('../db/jornada');
 const { ES_DISTRIBUIDOR, hayColumnaApoyo, sqlApoyo, leerApoyo } = require('../db/apoyo');
 const { listarDisponibilidad, motivoNoAsignable } = require('../db/disponibilidad');
+const { hayColumnasIvanti, SQL_TASK, SQL_CAUSE_CODE, SOLO_DIGITOS } = require('../db/ivanti');
+
+// Número de incidente (folio) y de task de Ivanti: solo dígitos. '' o null en task = sin task.
+function leerIvanti(body, { requerirFolio }) {
+  const tiene = (k) => Object.prototype.hasOwnProperty.call(body, k);
+  const folio = tiene('folio') ? String(body.folio ?? '').trim() : undefined;
+  if (requerirFolio && !folio) return { error: 'El número de incidente es obligatorio.' };
+  if (folio !== undefined && !SOLO_DIGITOS.test(folio)) return { error: 'El número de incidente solo acepta números.' };
+  const task = tiene('task') ? String(body.task ?? '').trim() : undefined;
+  if (task && !SOLO_DIGITOS.test(task)) return { error: 'El número de task solo acepta números.' };
+  const causeCode = tiene('causeCode') ? String(body.causeCode ?? '').trim().slice(0, 100) : undefined;
+  return { folio, task, causeCode, tocaColumnas: task !== undefined || causeCode !== undefined };
+}
 
 // La retro del ISM se guarda al final de la descripción con esta marca.
 const MARCA_RETRO = '[Retroalimentación]:';
@@ -105,6 +118,8 @@ router.get('/', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA')
         COALESCE(i.resumen, i.descripcion, 'Incidente sin resumen') AS incidente,
         COALESCE(i.resumen, i.descripcion, '') AS resumen,
         i.descripcion,
+        ${SQL_TASK} AS task,
+        ${SQL_CAUSE_CODE} AS "causeCode",
         COALESCE(i.estatus, 'PENDIENTE') AS estatus,
         COALESCE(i.nombre_sitio, i.plaza, i.cliente_nombre, 'Sin ubicación') AS ubicacion,
         i.plaza,
@@ -163,8 +178,15 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
       estatus,
     } = req.body || {};
 
-    const textoFolio = String(folio || `FOL-${Date.now().toString().slice(-6)}`).trim();
-    const textoResumen = String(resumen || descripcion || 'Incidente Onsite registrado').trim();
+    const ivanti = leerIvanti(req.body || {}, { requerirFolio: true });
+    if (ivanti.error) return res.status(400).json({ success: false, message: ivanti.error });
+    const columnasIvanti = await hayColumnasIvanti();
+    if (ivanti.task && !columnasIvanti) {
+      return res.status(409).json({ success: false, message: 'Falta correr la migración 007 (task de Ivanti) en la base de datos.' });
+    }
+    const textoFolio = ivanti.folio;
+    // El resumen es opcional; si no viene se usa la task (o el incidente) para no dejarlo vacío.
+    const textoResumen = String(resumen || descripcion || (ivanti.task ? `Task ${ivanti.task}` : `Incidente ${textoFolio}`)).trim();
     const textoCliente = String(compania || clienteNombre || 'Cliente General').trim();
     const textoUbicacion = String(nombreSitio || plaza || 'Sin ubicación').trim();
     const estatusSolicitado = estatus === undefined ? null : normalizarEstatus(estatus);
@@ -219,9 +241,9 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
           asignado_por,
           estatus,
           origen,
-          creado_en${apoyo.guardar ? ', id_distribuidor_apoyo' : ''}
+          creado_en${apoyo.guardar ? ', id_distribuidor_apoyo' : ''}${columnasIvanti ? ', task_ivanti' : ''}
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'manual', NOW()${apoyo.guardar ? ', $15' : ''})
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'manual', NOW()${apoyo.guardar ? ', $15' : ''}${columnasIvanti ? `, $${apoyo.guardar ? 16 : 15}` : ''})
         RETURNING *
       `,
       [
@@ -240,6 +262,7 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
         parsedCreador,
         estatusInicial,
         ...(apoyo.guardar ? [apoyo.id] : []),
+        ...(columnasIvanti ? [ivanti.task || null] : []),
       ]
     );
 
@@ -286,7 +309,7 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
   const isDistributor = req.usuario.rol === 'distribuidor';
   if (
     isIsm &&
-    ['folio', 'resumen', 'nombreSitio', 'ubicacion', 'plaza', 'prioridad', 'compania', 'idDistribuidorApoyo'].some((field) =>
+    ['folio', 'task', 'resumen', 'nombreSitio', 'ubicacion', 'plaza', 'prioridad', 'compania', 'idDistribuidorApoyo'].some((field) =>
       Object.prototype.hasOwnProperty.call(body, field)
     )
   ) {
@@ -366,6 +389,12 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     const apoyo = await leerApoyo(body);
     if (apoyo.error) return res.status(apoyo.error.status).json(apoyo.error.body);
 
+    const ivanti = leerIvanti(body, { requerirFolio: false });
+    if (ivanti.error) return res.status(400).json({ success: false, message: ivanti.error });
+    if (ivanti.tocaColumnas && !(await hayColumnasIvanti())) {
+      return res.status(409).json({ success: false, message: 'Falta correr la migración 007 (task y cause code) en la base de datos.' });
+    }
+
     const optionalText = (value) => (value === undefined || value === null ? null : String(value).trim());
     const result = await pool.query(
       `
@@ -437,6 +466,16 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
 
     if (result.rowCount === 0) {
       return res.status(404).json({ success: false, message: 'Incidente no encontrado.' });
+    }
+
+    if (ivanti.tocaColumnas) {
+      await pool.query(
+        `UPDATE public.incidentes SET
+           task_ivanti = CASE WHEN $2 THEN NULLIF($3, '') ELSE task_ivanti END,
+           cause_code = CASE WHEN $4 THEN NULLIF($5, '') ELSE cause_code END
+         WHERE id = $1`,
+        [incidenteId, ivanti.task !== undefined, ivanti.task ?? null, ivanti.causeCode !== undefined, ivanti.causeCode ?? null],
+      );
     }
 
     // Mantiene sincronizado el estatus del ISM (lo ven supervisor y distribuidor)

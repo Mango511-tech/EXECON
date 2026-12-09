@@ -21,7 +21,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import api from '../../api/client';
 import { C, cardSx } from '../../components/centro/tokens';
+import ThTabla from '../../components/centro/ThTabla';
 import { Kpi, Titulo } from '../../components/centro/ui';
+import useTabla from '../../hooks/useTabla';
 import useTx from '../../hooks/useTx';
 import DashboardLayout from '../../layouts/DashboardLayout';
 
@@ -102,6 +104,14 @@ export default function ClientesPage() {
     const q = busqueda.trim().toLowerCase();
     return q ? lista.filter((c) => c.nombre.toLowerCase().includes(q)) : lista;
   }, [lista, busqueda]);
+  const columnas = useMemo(() => [
+    { clave: 'nombre', titulo: tx('Cliente', 'Customer'), valor: (c) => c.nombre },
+    { clave: 'incidentes', titulo: tx('Incidentes', 'Incidents'), valor: (c) => c.incidentes },
+    { clave: 'abiertos', titulo: tx('Abiertos', 'Open'), valor: (c) => c.abiertos },
+    { clave: 'estado', titulo: tx('Estado', 'Status'), valor: (c) => (c.activo ? tx('Activo', 'Active') : tx('Inactivo', 'Inactive')), filtrable: true },
+    { clave: 'acciones', titulo: '' },
+  ], [tx]);
+  const tabla = useTabla(visibles, columnas);
   const activos = lista.filter((c) => c.activo).length;
   const conAbiertos = lista.filter((c) => c.abiertos > 0).length;
 
@@ -155,11 +165,11 @@ export default function ClientesPage() {
                 <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr>
-                      {[tx('Cliente', 'Customer'), tx('Incidentes', 'Incidents'), tx('Abiertos', 'Open'), tx('Estado', 'Status'), ''].map((h, k) => <Box component="th" key={k} sx={thSx}>{h}</Box>)}
+                      {columnas.map((c) => <ThTabla key={c.clave} col={c} tabla={tabla} sx={thSx}>{c.titulo}</ThTabla>)}
                     </tr>
                   </thead>
                   <tbody>
-                    {visibles.map((c) => (
+                    {tabla.visibles.map((c) => (
                       <Box component="tr" key={c.id} sx={{ '&:hover': { bgcolor: C.soft }, opacity: c.activo ? 1 : 0.6 }}>
                         <Box component="td" sx={{ ...tdSx, fontWeight: 600, width: '100%' }}>{c.nombre}</Box>
                         <Box component="td" sx={tdSx}>{c.incidentes}</Box>
@@ -177,7 +187,7 @@ export default function ClientesPage() {
                     ))}
                   </tbody>
                 </Box>
-                {visibles.length === 0 && (
+                {tabla.visibles.length === 0 && (
                   <Typography sx={{ textAlign: 'center', py: 6, fontSize: '0.82rem', color: C.muted }}>
                     {lista.length ? tx('Ningún cliente coincide con la búsqueda.', 'No customer matches the search.') : tx('Aún no hay clientes en el catálogo.', 'No customers in the catalog yet.')}
                   </Typography>

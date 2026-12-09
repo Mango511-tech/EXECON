@@ -33,6 +33,7 @@ import usePolling from '../../hooks/usePolling';
 import DashboardLayout from '../../layouts/DashboardLayout';
 import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
 import { Avatar, ChipPrioridad, Etiqueta, HaceCuanto, Kpi, Titulo } from '../../components/centro/ui';
+import { tituloTask } from '../../components/centro/incidentesUtil';
 
 // Las gráficas históricas (ECharts + DataGrid) solo se descargan si se abre Tendencias.
 const TendenciasPanel = lazy(() => import('../DashboardPage'));
@@ -69,9 +70,8 @@ function duracion(min) {
 
 const pct = (a, b) => (b > 0 ? Math.round((a / b) * 100) : 0);
 
-async function consultarHoy({ plaza, turno }) {
+async function consultarHoy({ turno }) {
   const params = {};
-  if (plaza) params.plaza = plaza;
   if (turno) params.turno = turno;
   const res = await api.get('/centro/hoy', { params });
   return res.data?.data;
@@ -171,7 +171,7 @@ function LiveCard({ actualizado, alertas, onRefresh, onExport, refrescando }) {
 /* ===================== Secciones ===================== */
 const selectSx = { height: 30, fontSize: '0.76rem', bgcolor: '#FFFFFF', minWidth: 118, '& .MuiSelect-select': { py: 0.5 } };
 
-function EstatusIngenieros({ ingenieros, filtro, setFiltro, filtros, plaza, turno, setParam, onSelect }) {
+function EstatusIngenieros({ ingenieros, filtro, setFiltro, filtros, turno, setParam, onSelect }) {
   const [busqueda, setBusqueda] = useState('');
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -196,10 +196,6 @@ function EstatusIngenieros({ ingenieros, filtro, setFiltro, filtros, plaza, turn
             )}
           </Stack>
           <Stack direction="row" useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.75 }}>
-            <Select size="small" value={plaza} displayEmpty onChange={(e) => setParam('plaza', e.target.value)} sx={selectSx}>
-              <MenuItem value="">Plaza: todas</MenuItem>
-              {filtros.plazas.map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>)}
-            </Select>
             <Select size="small" value={turno} displayEmpty onChange={(e) => setParam('turno', e.target.value)} sx={selectSx}>
               <MenuItem value="">Turno: todos</MenuItem>
               {filtros.turnos.map((t) => <MenuItem key={t.id} value={String(t.id)}>{`${t.nombre} · ${t.horaInicio}–${t.horaFin}`}</MenuItem>)}
@@ -244,7 +240,7 @@ function EstatusIngenieros({ ingenieros, filtro, setFiltro, filtros, plaza, turn
                   <Box component="td" sx={{ ...td, maxWidth: { xs: 180, xl: 320 } }}>
                     <Typography noWrap sx={{ fontSize: '0.76rem', color: C.secondary }}>
                       {r.incidenteFolio
-                        ? `${r.incidenteFolio} · ${r.incidenteResumen}${r.incidenteSitio ? ` · ${r.incidenteSitio}` : ''}`
+                        ? `${r.incidenteFolio} · ${tituloTask(r.incidenteTask, r.incidenteResumen)}${r.incidenteSitio ? ` · ${r.incidenteSitio}` : ''}`
                         : r.estatus === 'terminada' ? `Salió ${r.salida || ''}`.trim()
                           : r.actividad || (r.estatus === 'sin_reportar' ? 'Sin registro hoy' : '—')}
                     </Typography>
@@ -304,9 +300,9 @@ function ColaIncidentes({ cola }) {
                 </Stack>
                 <Typography sx={{ fontFamily: MONO, fontSize: '0.7rem', color: urgente ? C.red : C.secondary, fontWeight: 600 }}>{duracion(c.minutosAbierto)}</Typography>
               </Stack>
-              <Typography noWrap sx={{ fontSize: '0.78rem', fontWeight: 600, color: C.text, mt: 0.25 }}>{c.resumen}</Typography>
+              <Typography noWrap sx={{ fontSize: '0.78rem', fontWeight: 600, color: C.text, mt: 0.25 }}>{tituloTask(c.task, c.resumen)}</Typography>
               <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between' }}>
-                <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>{[c.sitio, c.plaza].filter(Boolean).join(' · ') || 'Sin ubicación'}</Typography>
+                <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>{c.sitio || 'Sin ubicación'}</Typography>
                 <Typography noWrap sx={{ fontSize: '0.68rem', fontWeight: 600, color: sinAsignar ? C.red : C.secondary }}>
                   {sinAsignar ? 'Sin asignar' : `${c.ingeniero}${c.atendiendo ? '' : ' · por iniciar'}`}
                 </Typography>
@@ -477,7 +473,7 @@ function DetalleIngeniero({ ingeniero, onClose }) {
             <Box sx={{ mt: 2, p: 1.5, borderRadius: 2, bgcolor: C.soft }}>
               <Etiqueta>Atendiendo</Etiqueta>
               <Typography sx={{ fontFamily: MONO, fontSize: '0.76rem', color: C.blue, mt: 0.5 }}>{r.incidenteFolio}</Typography>
-              <Typography sx={{ fontSize: '0.82rem', fontWeight: 600, color: C.text }}>{r.incidenteResumen}</Typography>
+              <Typography sx={{ fontSize: '0.82rem', fontWeight: 600, color: C.text }}>{tituloTask(r.incidenteTask, r.incidenteResumen)}</Typography>
               {r.incidenteSitio && <Typography sx={{ fontSize: '0.74rem', color: C.muted }}>{r.incidenteSitio}</Typography>}
             </Box>
           )}
@@ -488,7 +484,7 @@ function DetalleIngeniero({ ingeniero, onClose }) {
 }
 
 /* ===================== Vista "Hoy" ===================== */
-function VistaHoy({ datos, alertas, actualizado, plaza, turno, setParam, onRefresh, refrescando, onExport }) {
+function VistaHoy({ datos, alertas, actualizado, turno, setParam, onRefresh, refrescando, onExport }) {
   const [seleccionado, setSeleccionado] = useState(null);
   const [filtro, setFiltro] = useState(null);
   const alternar = (k) => () => setFiltro((f) => (f === k ? null : k));
@@ -556,7 +552,7 @@ function VistaHoy({ datos, alertas, actualizado, plaza, turno, setParam, onRefre
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 330px' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
         <EstatusIngenieros
           ingenieros={ingenieros} filtro={filtro} setFiltro={setFiltro} filtros={datos.filtros}
-          plaza={plaza} turno={turno} setParam={setParam}
+          turno={turno} setParam={setParam}
           onSelect={setSeleccionado}
         />
         <ColaIncidentes cola={datos.cola} />
@@ -577,7 +573,6 @@ function VistaHoy({ datos, alertas, actualizado, plaza, turno, setParam, onRefre
 function CentroOperacionesPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const vista = searchParams.get('vista') === 'tendencias' ? 'tendencias' : 'hoy';
-  const plaza = searchParams.get('plaza') || '';
   const turno = searchParams.get('turno') || '';
 
   const [datos, setDatos] = useState(null);
@@ -620,18 +615,18 @@ function CentroOperacionesPage() {
   }, []);
 
   const cargar = useCallback((silencioso = false) => (
-    consultarHoy({ plaza, turno }).then(aplicar, (err) => fallo(err, silencioso))
-  ), [plaza, turno, aplicar, fallo]);
+    consultarHoy({ turno }).then(aplicar, (err) => fallo(err, silencioso))
+  ), [turno, aplicar, fallo]);
 
   useEffect(() => {
     if (vista !== 'hoy') return undefined;
     let vigente = true;
-    consultarHoy({ plaza, turno }).then(
+    consultarHoy({ turno }).then(
       (data) => { if (vigente) aplicar(data); },
       (err) => { if (vigente) fallo(err, false); },
     );
     return () => { vigente = false; };
-  }, [plaza, turno, vista, aplicar, fallo]);
+  }, [turno, vista, aplicar, fallo]);
 
   // Se refresca cada 30 s solo en la vista Hoy y con la pestaña del navegador visible
   usePolling(useCallback(() => { if (vista === 'hoy') cargar(true); }, [cargar, vista]), 30000);
@@ -642,7 +637,7 @@ function CentroOperacionesPage() {
     const header = ['Ingeniero', 'Turno', 'Estado', 'Actividad', 'Entrada', 'Salida', 'Minutos en estatus', 'Incidente actual', 'Abiertos', 'Finalizados hoy'];
     const lines = datos.ingenieros.map((r) => [
       r.nombre, r.turno || '', ESTATUS[r.estatus]?.label || r.estatus, r.actividad || '', r.entrada || '', r.salida || '',
-      r.minutosEnEstatus ?? '', r.incidenteFolio ? `${r.incidenteFolio} ${r.incidenteResumen}` : '', r.abiertos, r.finalizadosHoy,
+      r.minutosEnEstatus ?? '', r.incidenteFolio ? `${r.incidenteFolio} ${tituloTask(r.incidenteTask, r.incidenteResumen)}` : '', r.abiertos, r.finalizadosHoy,
     ]);
     const csv = [header, ...lines].map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
@@ -690,7 +685,7 @@ function CentroOperacionesPage() {
             ) : datos ? (
               <VistaHoy
                 datos={datos} alertas={alertas} actualizado={actualizado}
-                plaza={plaza} turno={turno} setParam={setParam}
+                turno={turno} setParam={setParam}
                 onRefresh={() => { setRefrescando(true); cargar(); }} refrescando={refrescando}
                 onExport={exportar}
               />

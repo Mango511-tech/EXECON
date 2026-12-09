@@ -1,4 +1,4 @@
-import { CheckCircleOutlined, CloseOutlined, ErrorOutlineOutlined, PlaceOutlined, PlayArrowOutlined, RefreshOutlined } from '@mui/icons-material';
+import { CheckCircleOutlined, CloseOutlined, DownloadOutlined, ErrorOutlineOutlined, PlaceOutlined, PlayArrowOutlined, RefreshOutlined } from '@mui/icons-material';
 import {
   Alert,
   Box,
@@ -8,7 +8,12 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControl,
+  FormHelperText,
   IconButton,
+  InputLabel,
+  MenuItem,
+  Select,
   Snackbar,
   Stack,
   TextField,
@@ -17,6 +22,7 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 
 import api from '../../api/client';
+import { CAUSE_CODES } from '../../components/centro/causeCodes';
 import { ChipEstatusInc, ChipEstatusIsm, LineaTiempo } from '../../components/centro/incidentes';
 import { ESTATUS_ISM, ubicacionDe } from '../../components/centro/incidentesUtil';
 import { C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
@@ -51,6 +57,26 @@ const concluirSx = { ...botonSx, bgcolor: C.greenText, '&:hover': { bgcolor: '#0
 const vacioSx = { textAlign: 'center', px: 2, py: 5, fontSize: '0.8rem', color: C.muted };
 
 const horaDe = (ms) => new Date(ms).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+// Título corto de un incidente: su task de Ivanti; los anteriores sin task muestran su resumen.
+const tituloTask = (i) => (i.task ? `Task ${i.task}` : i.resumen);
+
+// Exporta "Mi historial" (incidentes concluidos de los últimos 30 días) a CSV.
+function exportarHistorial(filas) {
+  const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const encabezados = ['Incidente', 'Prioridad', 'Task', 'Resumen', 'Cliente', 'Ubicación', 'Creado', 'Inicio de atención', 'Finalizado', 'Duración (min)', 'Cause code', 'Retroalimentación'];
+  const lineas = filas.map((i) => {
+    const notas = String(i.descripcion || '').split(MARCA_NOTA).slice(1).map((n) => n.trim()).join(' | ');
+    return [i.folio, i.prioridad, i.task || '', i.resumen, i.cliente || '', i.sitio || '', i.creado, i.atencion || '', i.finalizado || '', i.duracionMin ?? '', i.causeCode || '', notas];
+  });
+  const csv = [encabezados, ...lineas].map((l) => l.map(celda).join(',')).join('\n');
+  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `mi_historial_${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 const fechaCorta = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11, 16)}` : '—');
 const porIniciar = (i) => i.estatus === 'PENDIENTE' || (i.estatus === 'EN ATENCION' && !i.atencion);
 
@@ -191,7 +217,7 @@ function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
             <Typography sx={{ fontFamily: MONO, fontSize: '0.84rem', fontWeight: 800, color: C.blue }}>{i.folio}</Typography>
             <ChipPrioridad prioridad={i.prioridad} />
           </Stack>
-          <Typography title={i.resumen} sx={{ fontSize: '1rem', fontWeight: 700, color: C.text, mt: 0.5, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{i.resumen}</Typography>
+          <Typography title={tituloTask(i)} sx={{ fontSize: '1rem', fontWeight: 700, color: C.text, mt: 0.5, lineHeight: 1.3, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{tituloTask(i)}</Typography>
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mt: 0.5, color: C.muted }}>
             <PlaceOutlined sx={{ fontSize: 15 }} />
             <Typography noWrap sx={{ fontSize: '0.76rem', color: C.secondary }}>{[ubicacionDe(i, tx), i.cliente].filter(Boolean).join(' · ')}</Typography>
@@ -231,6 +257,12 @@ function Tabla({ abiertos, cerrados, cola, onVer }) {
       <Stack direction="row" useFlexGap sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', gap: 1 }}>
         <Titulo sub={historial ? tx('Últimos 30 días', 'Last 30 days') : vista === 'cola' ? tx('Solo consulta', 'Read only') : tx('Clic para ver el detalle', 'Click for details')}>{tx('Incidentes', 'Incidents')}</Titulo>
         <Box sx={{ flex: 1 }} />
+        {historial && (
+          <Button size="small" variant="outlined" disabled={!filas.length} onClick={() => exportarHistorial(filas)} startIcon={<DownloadOutlined sx={{ fontSize: 15 }} />}
+            sx={{ height: 28, fontSize: '0.74rem', fontWeight: 600, borderColor: C.border, color: C.navy, textTransform: 'none' }}>
+            {tx('Exportar', 'Export')}
+          </Button>
+        )}
         <Stack direction="row" sx={{ bgcolor: '#F1F4F8', borderRadius: 2, p: 0.4 }}>
           {vistas.map(([k, l, lista]) => (
             <Box key={k} component="button" type="button" aria-pressed={vista === k} onClick={() => setVista(k)}
@@ -244,8 +276,8 @@ function Tabla({ abiertos, cerrados, cola, onVer }) {
         <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr>
-              <Box component="th" sx={th}>{tx('Folio', 'Ticket')}</Box>
               <Box component="th" sx={th}>{tx('Incidente', 'Incident')}</Box>
+              <Box component="th" sx={th}>Task</Box>
               {vista === 'cola' && <Box component="th" sx={{ ...th, ...ancho }}>ISM/MESA</Box>}
               {historial && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Inicio', 'Start')}</Box>}
               {historial && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Fin', 'End')}</Box>}
@@ -263,7 +295,7 @@ function Tabla({ abiertos, cerrados, cola, onVer }) {
                   </Stack>
                 </Box>
                 <Box component="td" sx={{ ...td, width: '100%', maxWidth: 0 }}>
-                  <Typography noWrap title={i.resumen} sx={{ fontSize: '0.79rem', fontWeight: 600, color: C.text }}>{i.resumen}</Typography>
+                  <Typography noWrap sx={{ fontFamily: MONO, fontSize: '0.78rem', fontWeight: 600, color: i.task ? C.text : C.faint }}>{i.task || '—'}</Typography>
                   <Typography noWrap sx={{ fontSize: '0.69rem', color: C.muted }}>{[ubicacionDe(i, tx), i.cliente].filter(Boolean).join(' · ')}</Typography>
                 </Box>
                 {vista === 'cola' && <Box component="td" sx={{ ...td, ...ancho, maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.ingeniero || tx('Sin asignar', 'Unassigned')}</Box>}
@@ -289,6 +321,7 @@ function Tabla({ abiertos, cerrados, cola, onVer }) {
 function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
   const tx = useTx();
   const [nota, setNota] = useState('');
+  const [causeCode, setCauseCode] = useState('');
   const [texto, ...notas] = String(i.descripcion || '').split(MARCA_NOTA).map((p) => p.trim());
   const editable = mio && i.estatus !== 'FINALIZADO';
   const concluir = editable && !porIniciar(i);
@@ -312,6 +345,7 @@ function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
             <ChipPrioridad prioridad={i.prioridad} />
             <ChipEstatusInc estatus={i.estatus} />
           </Stack>
+          {dato('Task', i.task ? <Box component="span" sx={{ fontFamily: MONO }}>{i.task}</Box> : null)}
           <Box>
             <Typography sx={{ fontSize: '0.95rem', fontWeight: 700, color: C.text }}>{i.resumen}</Typography>
             {texto && texto !== i.resumen && <Typography sx={{ fontSize: '0.83rem', color: C.secondary, mt: 0.5, whiteSpace: 'pre-line' }}>{texto}</Typography>}
@@ -329,7 +363,9 @@ function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
               {notas.map((n, k) => <Typography key={k} sx={{ fontSize: '0.83rem', color: C.secondary, mt: 0.4, whiteSpace: 'pre-line' }}>{n}</Typography>)}
             </Box>
           )}
+          {i.causeCode && dato('Cause code', i.causeCode)}
           {editable && (
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: concluir ? 'minmax(0, 1.6fr) minmax(0, 1fr)' : '1fr' }, gap: 1.5, alignItems: 'start' }}>
             <TextField
               label={concluir ? tx('Retroalimentación *', 'Feedback *') : tx('Solución aplicada / retroalimentación', 'Resolution / feedback')}
               placeholder={tx('Acciones realizadas, equipo reemplazado…', 'Actions taken, replaced equipment…')}
@@ -337,6 +373,17 @@ function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
               value={nota} onChange={(e) => setNota(e.target.value)} multiline minRows={2} fullWidth size="small"
               sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
             />
+            {concluir && (
+              <FormControl size="small" fullWidth disabled={!CAUSE_CODES.length}>
+                <InputLabel id="cause-code">Cause code</InputLabel>
+                <Select labelId="cause-code" label="Cause code" value={causeCode} onChange={(e) => setCauseCode(e.target.value)} sx={{ borderRadius: 2 }}>
+                  <MenuItem value=""><em>{tx('Sin cause code', 'No cause code')}</em></MenuItem>
+                  {CAUSE_CODES.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                </Select>
+                <FormHelperText>{CAUSE_CODES.length ? tx('Causa del incidente', 'Incident cause') : tx('Lista pendiente de cargar', 'List not loaded yet')}</FormHelperText>
+              </FormControl>
+            )}
+            </Box>
           )}
         </Stack>
       </DialogContent>
@@ -346,7 +393,7 @@ function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
           <Button variant="contained" disableElevation disabled={guardando} onClick={() => onGuardar(i, 'EN ATENCION', nota)} sx={{ ...botonSx, borderRadius: 2 }}>{tx('Iniciar atención', 'Start work')}</Button>
         )}
         {editable && !porIniciar(i) && (
-          <Button variant="contained" disableElevation disabled={guardando || faltaRetro} title={faltaRetro ? tx('Escribe la retroalimentación para concluir', 'Write the feedback to complete') : undefined} onClick={() => onGuardar(i, 'FINALIZADO', nota)} sx={{ ...concluirSx, borderRadius: 2 }}>
+          <Button variant="contained" disableElevation disabled={guardando || faltaRetro} title={faltaRetro ? tx('Escribe la retroalimentación para concluir', 'Write the feedback to complete') : undefined} onClick={() => onGuardar(i, 'FINALIZADO', nota, causeCode)} sx={{ ...concluirSx, borderRadius: 2 }}>
             {guardando ? <CircularProgress size={18} color="inherit" /> : tx('Concluir servicio', 'Complete service')}
           </Button>
         )}
@@ -372,7 +419,7 @@ function AvisoAsignados({ lista, onClose, onVer }) {
                   <Typography sx={{ fontFamily: MONO, fontWeight: 800, color: C.blue, fontSize: '0.9rem' }}>{i.folio}</Typography>
                   <ChipPrioridad prioridad={i.prioridad} />
                 </Stack>
-                <Typography noWrap sx={{ fontSize: '0.8rem', fontWeight: 600, color: C.text, mt: 0.3 }}>{i.resumen}</Typography>
+                <Typography noWrap sx={{ fontSize: '0.8rem', fontWeight: 600, color: C.text, mt: 0.3 }}>{tituloTask(i)}</Typography>
                 <Typography noWrap sx={{ fontSize: '0.7rem', color: C.muted }}>{ubicacionDe(i, tx)}</Typography>
               </Box>
               <Button size="small" variant="contained" disableElevation onClick={() => onVer(i)} sx={{ ...botonSx, height: 30, px: 2 }}>{tx('Ver', 'View')}</Button>
@@ -436,12 +483,13 @@ export default function IsmMesaDashboardPage() {
     }
   };
 
-  const guardarIncidente = async (i, estatus, nota = '') => {
+  const guardarIncidente = async (i, estatus, nota = '', causeCode = '') => {
     setGuardando(true);
     try {
       await api.put(`/incidentes/${i.id}`, {
         estatus,
         ...(nota.trim() && { descripcion: `${i.descripcion || i.resumen}\n${MARCA_NOTA} ${nota.trim()}` }),
+        ...(causeCode && { causeCode }),
       });
       setDetalle(null);
       await cargar(true);

@@ -1,5 +1,5 @@
 import { ErrorOutlineOutlined, RefreshOutlined } from '@mui/icons-material';
-import { Alert, Box, Button, CircularProgress, MenuItem, Select, Snackbar, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Snackbar, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import api from '../../api/client';
@@ -12,7 +12,7 @@ import {
   MenuAsignar,
   MenuPendientes,
 } from '../../components/centro/incidentes';
-import { MIN_CRITICO_SIN_ASIGNAR, calcularAlertas, safeText, ubicacionDe } from '../../components/centro/incidentesUtil';
+import { MIN_CRITICO_SIN_ASIGNAR, calcularAlertas, tituloTask, ubicacionDe } from '../../components/centro/incidentesUtil';
 import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
 import { Avatar, ChipPrioridad, Kpi, Titulo } from '../../components/centro/ui';
 import useCambios from '../../hooks/useCambios';
@@ -36,8 +36,6 @@ function tiempoCorto(m) {
   if (m < 60) return `${m} min`;
   return m < 1440 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${Math.floor(m / 1440)} d`;
 }
-
-const mismaPlaza = (a, b) => Boolean(a && b) && safeText(a).toLowerCase() === safeText(b).toLowerCase();
 
 const consultar = () => Promise.all([api.get('/centro/incidentes'), api.get('/centro/ism-ahora'), api.get('/jornada/mia')])
   .then(([inc, ism, jornada]) => ({ ...inc.data.data, ...ism.data.data, jornada: jornada.data.data }));
@@ -65,7 +63,7 @@ function PorAsignar({ incidentes, total, asignandoId, onAsignar, onVer }) {
                 </Stack>
                 <Typography noWrap sx={{ fontSize: '0.7rem', color: urgente ? C.red : C.secondary, fontWeight: 600, flexShrink: 0 }}>{minutosTexto(i.minutosAbierto)}</Typography>
               </Stack>
-              <Typography noWrap title={i.resumen} sx={{ fontSize: '0.78rem', fontWeight: 600, color: C.text, mt: 0.35 }}>{i.resumen}</Typography>
+              <Typography noWrap title={tituloTask(i.task, i.resumen)} sx={{ fontSize: '0.78rem', fontWeight: 600, color: C.text, mt: 0.35 }}>{tituloTask(i.task, i.resumen)}</Typography>
               <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center', mt: 0.35 }}>
                 <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted, minWidth: 0 }}>{ubicacionDe(i, tx)}</Typography>
                 <Button size="small" variant="contained" disableElevation disabled={asignandoId === i.id} onClick={(e) => onAsignar(e.currentTarget, i)} sx={{ ...btnAsignarSx, flexShrink: 0 }}>
@@ -84,9 +82,7 @@ function PorAsignar({ incidentes, total, asignandoId, onAsignar, onVer }) {
 function IsmAhora({ ingenieros, onAsignar }) {
   const tx = useTx();
   const [segmento, setSegmento] = useState('todos');
-  const [plaza, setPlaza] = useState('');
-  const plazas = useMemo(() => [...new Set(ingenieros.map((r) => r.plaza).filter(Boolean))].sort(), [ingenieros]);
-  const visibles = ingenieros.filter((r) => SEGMENTOS.find((s) => s.clave === segmento).filtro(r) && (!plaza || r.plaza === plaza));
+  const visibles = ingenieros.filter((r) => SEGMENTOS.find((s) => s.clave === segmento).filtro(r));
 
   const soloXl = { display: { lg: 'none', xl: 'table-cell' } };
   const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: { xs: 0.9, xl: 1.1 }, py: 0.75, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
@@ -108,11 +104,6 @@ function IsmAhora({ ingenieros, onAsignar }) {
             );
           })}
         </Stack>
-        <Select size="small" value={plaza} displayEmpty onChange={(e) => setPlaza(e.target.value)} sx={{ height: 30, fontSize: '0.76rem', bgcolor: '#FFFFFF', maxWidth: 150, '& .MuiSelect-select': { py: 0.5 } }}>
-          <MenuItem value="">{tx('Plaza: todas', 'Branch: all')}</MenuItem>
-          {/* Se conserva la plaza elegida aunque un refresco la quite de la lista */}
-          {(plaza && !plazas.includes(plaza) ? [plaza, ...plazas] : plazas).map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>)}
-        </Select>
       </Stack>
       <Box sx={listaSx}>
         <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -135,14 +126,13 @@ function IsmAhora({ ingenieros, onAsignar }) {
                     <Avatar nombre={r.nombre} color={AVATAR_COLORES[r.id % AVATAR_COLORES.length]} size={26} />
                     <Box sx={{ minWidth: 0 }}>
                       <Typography noWrap title={r.nombre} sx={{ fontSize: '0.79rem', fontWeight: 600, lineHeight: 1.25 }}>{r.nombre}</Typography>
-                      {r.plaza && <Typography noWrap sx={{ fontSize: '0.67rem', color: C.muted, lineHeight: 1.25 }}>{r.plaza}</Typography>}
                     </Box>
                   </Stack>
                 </Box>
                 <Box component="td" sx={td}><ChipEstatusIsm estatus={r.estatus} /></Box>
                 <Box component="td" sx={{ ...td, width: '100%', maxWidth: 0 }}>
-                  <Typography noWrap title={r.incidenteFolio ? `${r.incidenteFolio} · ${r.incidenteResumen}` : ''} sx={{ fontSize: '0.75rem', color: r.incidenteFolio ? C.secondary : C.faint }}>
-                    {r.incidenteFolio ? <><Box component="span" sx={{ fontFamily: MONO, fontWeight: 700, color: C.blue }}>{r.incidenteFolio}</Box> · {r.incidenteResumen}</> : '—'}
+                  <Typography noWrap title={r.incidenteFolio ? `${r.incidenteFolio} · ${tituloTask(r.incidenteTask, r.incidenteResumen)}` : ''} sx={{ fontSize: '0.75rem', color: r.incidenteFolio ? C.secondary : C.faint }}>
+                    {r.incidenteFolio ? <><Box component="span" sx={{ fontFamily: MONO, fontWeight: 700, color: C.blue }}>{r.incidenteFolio}</Box> · {tituloTask(r.incidenteTask, r.incidenteResumen)}</> : '—'}
                   </Typography>
                 </Box>
                 <Box component="td" sx={td}>
@@ -268,11 +258,7 @@ export default function DistributorOverviewPage() {
   const porAsignar = useMemo(() => (datos?.incidentes || []).filter((i) => i.estatus === 'PENDIENTE' && !i.idIsm), [datos]);
   const alertas = useMemo(() => calcularAlertas(datos?.incidentes || [], tx), [datos, tx]);
   const libres = useMemo(() => (datos?.ingenieros || []).filter((r) => r.libre).map((r) => ({ ...r, minutosEnMesa: r.minutosEnEstatus })), [datos]);
-  // Misma plaza que el incidente primero; después, quien lleva más tiempo esperando
-  const libresMenu = useMemo(() => {
-    const plaza = menuAsignar?.incidente.plaza;
-    return [...libres.filter((l) => mismaPlaza(l.plaza, plaza)), ...libres.filter((l) => !mismaPlaza(l.plaza, plaza))];
-  }, [libres, menuAsignar]);
+  const libresMenu = libres;
 
   const r = datos?.resumen;
   const semana = datos?.semana || [];

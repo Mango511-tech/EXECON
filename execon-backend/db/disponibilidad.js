@@ -1,6 +1,6 @@
 const pool = require('./pool');
 
-// Máximo de onsites abiertos (asignados y sin finalizar) por ISM/MESA.
+// Máximo de actividades abiertas (incidentes asignados sin finalizar, onsite o no) por ISM/MESA.
 const MAX_ONSITES_ABIERTOS = 2;
 
 /*
@@ -28,7 +28,7 @@ const SQL_DISPONIBILIDAD = `
       WHEN rj.hora_salida IS NOT NULL OR rj.estatus = 'sin_reportar' THEN 'Offline · jornada terminada'
       WHEN rj.estatus = 'comida' THEN 'En ' || COALESCE(NULLIF(rj.estatus_actual, ''), 'comida')
       WHEN rj.estatus NOT IN ('mesa', 'campo') THEN 'No disponible'
-      WHEN COALESCE(carga.abiertos, 0) >= ${MAX_ONSITES_ABIERTOS} THEN '${MAX_ONSITES_ABIERTOS} onsites abiertos'
+      WHEN COALESCE(carga.abiertos, 0) >= ${MAX_ONSITES_ABIERTOS} THEN '${MAX_ONSITES_ABIERTOS} actividades abiertas'
     END AS motivo
   FROM public.usuarios u
   LEFT JOIN public.registros_jornada rj ON rj.id_ingeniero = u.id AND rj.fecha = CURRENT_DATE
