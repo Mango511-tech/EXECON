@@ -71,13 +71,11 @@ function rangoEnMes(evento, inicioMes, finMes) {
   return { desde: desde.diff(inicioMes, 'day'), dias: hasta.diff(desde, 'day') + 1, ini, fin };
 }
 
+// Un solo color neutro: en la app los niveles (alta/media/baja) solo existen como prioridad P1–P5.
 function colorCobertura(disponibles, plantilla, finDeSemana) {
   if (finDeSemana) return '#D5DBE3';
   if (!plantilla) return C.track;
-  const r = disponibles / plantilla;
-  if (r < 0.75) return C.red;
-  if (r < 0.9) return '#E3A008';
-  return C.brandGreen;
+  return C.blue;
 }
 
 const btnSx = { height: 30, px: 1.25, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
@@ -156,9 +154,6 @@ function Calendario({ agentes, eventos, dias, inicioMes, finMes, hoyIdx, cobertu
         <Stack direction="row" spacing={1.5} sx={{ display: { xs: 'none', md: 'flex' } }}>
           <Box sx={leyendaSx}><Box sx={{ width: 10, height: 8, borderRadius: 0.5, bgcolor: C.blue }} />Vacaciones</Box>
           <Box sx={leyendaSx}><Box sx={{ width: 10, height: 8, borderRadius: 0.5, bgcolor: C.orange }} />Proyecto</Box>
-          <Box sx={leyendaSx}><Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: C.brandGreen }} />Cobertura OK</Box>
-          <Box sx={leyendaSx}><Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: '#E3A008' }} />Media</Box>
-          <Box sx={leyendaSx}><Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: C.red }} />Baja</Box>
         </Stack>
         <Select size="small" value={tipo} displayEmpty onChange={(e) => setTipo(e.target.value)} sx={selectSx}>
           <MenuItem value="">Tipo: todos</MenuItem>
@@ -589,7 +584,7 @@ function PlanningPage() {
   const textoMes = `${new Intl.DateTimeFormat(locale, { month: 'long' }).format(mes.toDate())} ${mes.year()}`;
   const nombreMes = textoMes.charAt(0).toUpperCase() + textoMes.slice(1);
   const hastaHoy = (serie) => (hoyIdx != null ? serie.slice(0, hoyIdx + 1) : serie);
-  const colorMinimo = k.minimo ? colorCobertura(k.minimo.valor, plantilla, false) : C.faint;
+  const colorMinimo = k.minimo ? C.navy : C.faint;
 
   const exportarMes = async () => {
     setExportando(true);
