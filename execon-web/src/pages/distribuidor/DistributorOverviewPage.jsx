@@ -15,8 +15,7 @@ import {
 import { MIN_CRITICO_SIN_ASIGNAR, calcularAlertas, tituloTask, ubicacionDe } from '../../components/centro/incidentesUtil';
 import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
 import { Avatar, ChipPrioridad, Kpi, Titulo } from '../../components/centro/ui';
-import useCambios from '../../hooks/useCambios';
-import usePolling from '../../hooks/usePolling';
+import useEnVivo from '../../hooks/useEnVivo';
 import useTx from '../../hooks/useTx';
 import DistributorLayout from '../../layouts/DistributorLayout';
 
@@ -231,8 +230,7 @@ export default function DistributorOverviewPage() {
     return () => { vigente = false; };
   }, [aplicar, fallo]);
 
-  usePolling(useCallback(() => cargar(true), [cargar]), 30000);
-  useCambios(useCallback(() => cargar(true), [cargar]));
+  useEnVivo(useCallback(() => cargar(true), [cargar]));
 
   const refrescar = () => {
     setRefrescando(true);

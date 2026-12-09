@@ -18,6 +18,7 @@ const jornadaRoutes = require('./routes/jornada.routes');
 const centroRoutes = require('./routes/centro.routes');
 const rotacionRoutes = require('./routes/rotacion.routes');
 const clientesRoutes = require('./routes/clientes.routes');
+const { emitirAlEscribir, flujoEventos } = require('./db/eventos');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -49,6 +50,10 @@ app.use(
 );
 
 app.use(express.json());
+
+// Actualización al instante: avisa a las pantallas abiertas de cada escritura exitosa
+app.use(emitirAlEscribir);
+app.get('/api/eventos', verificarToken, flujoEventos);
 
 /* =========================================================
    RUTAS MODULARES

@@ -216,7 +216,12 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
     const parsedCreador = req.usuario.id;
 
     const prioridadLimpia = normalizarPrioridad(prioridad);
-    const estatusInicial = estatusSolicitado || (parsedIsmId ? 'EN ATENCION' : 'PENDIENTE');
+    // Un incidente nuevo nace Pendiente; si se elige técnico al crear, queda asignado
+    // igual que con el botón Asignar. No se puede crear ya finalizado.
+    if (estatusSolicitado === 'FINALIZADO' || (estatusSolicitado === 'EN ATENCION' && !parsedIsmId)) {
+      return res.status(400).json({ success: false, message: 'Un incidente nuevo se crea como Pendiente.' });
+    }
+    const estatusInicial = parsedIsmId ? 'EN ATENCION' : 'PENDIENTE';
 
     if (parsedIsmId && estatusInicial !== 'FINALIZADO') {
       const motivo = await motivoNoAsignable(parsedIsmId);

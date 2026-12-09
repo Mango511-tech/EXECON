@@ -28,8 +28,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useSearchParams } from 'react-router-dom';
 
 import api from '../../api/client';
-import useCambios from '../../hooks/useCambios';
-import usePolling from '../../hooks/usePolling';
+import useEnVivo, { useConexionEnVivo } from '../../hooks/useEnVivo';
 import DashboardLayout from '../../layouts/DashboardLayout';
 import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
 import { Avatar, ChipPrioridad, Etiqueta, HaceCuanto, Kpi, Titulo } from '../../components/centro/ui';
@@ -117,13 +116,14 @@ function ChipEstatus({ estatus }) {
 
 /* ===================== Tarjeta En vivo (como en Horas de jornada) ===================== */
 function LiveCard({ actualizado, alertas, onRefresh, onExport, refrescando }) {
+  const enLinea = useConexionEnVivo();
   const primera = alertas[0];
   const btnSx = { flex: 1, minWidth: 0, height: 28, px: 1, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
   return (
     <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
       <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
-        <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: C.green, boxShadow: '0 0 0 3px #DCF5E6', flexShrink: 0 }} />
-        <Etiqueta color={C.greenText}>En vivo</Etiqueta>
+        <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: enLinea ? C.green : C.faint, boxShadow: enLinea ? '0 0 0 3px #DCF5E6' : 'none', flexShrink: 0 }} title={enLinea ? '' : 'Reconectando…'} />
+        <Etiqueta color={enLinea ? C.greenText : C.muted}>{enLinea ? 'En vivo' : 'Reconectando'}</Etiqueta>
         <Typography noWrap sx={{ fontSize: '0.7rem', color: C.muted }}>
           · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
         </Typography>
@@ -629,8 +629,7 @@ function CentroOperacionesPage() {
   }, [turno, vista, aplicar, fallo]);
 
   // Se refresca cada 30 s solo en la vista Hoy y con la pestaña del navegador visible
-  usePolling(useCallback(() => { if (vista === 'hoy') cargar(true); }, [cargar, vista]), 30000);
-  useCambios(useCallback(() => { if (vista === 'hoy') cargar(true); }, [cargar, vista]));
+  useEnVivo(useCallback(() => { if (vista === 'hoy') cargar(true); }, [cargar, vista]));
 
   const exportar = () => {
     if (!datos) return;

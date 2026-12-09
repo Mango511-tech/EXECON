@@ -26,6 +26,7 @@ import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { usePreferences } from '../../context/PreferencesContext';
 import useTx from '../../hooks/useTx';
+import { useConexionEnVivo } from '../../hooks/useEnVivo';
 import { ESTATUS_INC, ESTATUS_ISM, demoraDe, getNombreUsuario, tituloTask, ubicacionDe } from './incidentesUtil';
 import { C, MONO, cardSx, minutosTexto } from './tokens';
 import { ChipPrioridad, Etiqueta, HaceCuanto, Titulo } from './ui';
@@ -61,6 +62,7 @@ export const ChipEstatusIsm = ({ estatus }) => <Chip s={ESTATUS_ISM[estatus] || 
 // Tarjeta En vivo: crear, una segunda acción, alertas y hora del último refresco
 export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion }) {
   const tx = useTx();
+  const enLinea = useConexionEnVivo();
   const primera = alertas[0];
   const btnSx = { flex: 1, minWidth: 0, height: 30, px: 1, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
   return (
@@ -100,9 +102,9 @@ export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion
         </Stack>
       </Tooltip>
       <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
-        <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: C.green, boxShadow: '0 0 0 3px #DCF5E6', flexShrink: 0 }} />
+        <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: enLinea ? C.green : C.faint, boxShadow: enLinea ? '0 0 0 3px #DCF5E6' : 'none', flexShrink: 0 }} title={enLinea ? '' : 'Reconectando…'} />
         <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>
-          {tx('En vivo', 'Live')} · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
+          {enLinea ? tx('En vivo', 'Live') : tx('Reconectando', 'Reconnecting')} · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
         </Typography>
       </Stack>
     </Box>
@@ -484,7 +486,7 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
                 </Typography>
               )}
             </Box>
-            {selector('estatus', tx('Estatus', 'Status'), Object.keys(ESTATUS_INC).map((k) => (
+            {incidente && selector('estatus', tx('Estatus', 'Status'), Object.keys(ESTATUS_INC).map((k) => (
               <MenuItem key={k} value={k}>{tx(ESTATUS_INC[k].label, ESTATUS_INC[k].en)}</MenuItem>
             )))}
           </Stack>

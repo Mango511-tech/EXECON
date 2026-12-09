@@ -25,7 +25,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import api from '../api/client';
-import usePolling from '../hooks/usePolling';
+import useEnVivo from '../hooks/useEnVivo';
 import DashboardLayout from '../layouts/DashboardLayout';
 
 /* ===================== Constantes de diseño (paleta Execon) ===================== */
@@ -348,11 +348,11 @@ export default function WorkHoursPage() {
   }, [fecha, aplicar, fallo]);
 
   // Solo se refresca automáticamente cuando se mira el día de hoy
-  usePolling(
+  useEnVivo(
     useCallback(() => {
       if (fecha === hoy()) load();
     }, [fecha, load]),
-    30000,
+    ['jornada', 'usuarios', 'turnos', 'incidentes'],
   );
 
   const datos = useMemo(() => rows.map((r, i) => ({ ...r, estado: estadoDe(r), color: AVATAR_COLORES[i % AVATAR_COLORES.length] })), [rows]);

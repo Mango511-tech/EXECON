@@ -51,8 +51,7 @@ import { AVATAR_COLORES, C, MONO, cardSx, minutosTexto } from '../components/cen
 import ThTabla from '../components/centro/ThTabla';
 import { Avatar, ChipPrioridad, Etiqueta, Kpi, Titulo } from '../components/centro/ui';
 import { usePreferences } from '../context/PreferencesContext';
-import useCambios from '../hooks/useCambios';
-import usePolling from '../hooks/usePolling';
+import useEnVivo from '../hooks/useEnVivo';
 import useTabla from '../hooks/useTabla';
 import useTx from '../hooks/useTx';
 import DashboardLayout from '../layouts/DashboardLayout';
@@ -486,8 +485,7 @@ export default function OnsiteDistributionPage() {
     return () => { vigente = false; };
   }, [aplicar, fallo, esDistribuidor]);
 
-  usePolling(useCallback(() => { if (vista === 'curso') cargar(true); }, [cargar, vista]), 30000);
-  useCambios(useCallback(() => { if (vista === 'curso') cargar(true); else setRevision((n) => n + 1); }, [cargar, vista]));
+  useEnVivo(useCallback(() => { if (vista === 'curso') cargar(true); else setRevision((n) => n + 1); }, [cargar, vista]));
 
   const setVista = (v) => {
     setSearchParams((prev) => {

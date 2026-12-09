@@ -27,12 +27,10 @@ import { ChipEstatusInc, ChipEstatusIsm, LineaTiempo } from '../../components/ce
 import { ESTATUS_ISM, ubicacionDe } from '../../components/centro/incidentesUtil';
 import { C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
 import { ChipPrioridad, Etiqueta, HaceCuanto, Kpi, Titulo } from '../../components/centro/ui';
-import useCambios from '../../hooks/useCambios';
-import usePolling from '../../hooks/usePolling';
+import useEnVivo from '../../hooks/useEnVivo';
 import useTx from '../../hooks/useTx';
 import IsmLayout from '../../layouts/IsmLayout';
 
-const REFRESCO_MS = 30000; // los cambios llegan antes por useCambios
 const MARCA_NOTA = '[Retroalimentación]:';
 
 // Opciones de estatus del ISM -> grupo con el que las guarda el backend (db/jornada.js).
@@ -467,8 +465,7 @@ export default function IsmMesaDashboardPage() {
     consultar().then((data) => { if (vigente) aplicar(data); }, (err) => { if (vigente) fallo(err); });
     return () => { vigente = false; };
   }, [aplicar, fallo]);
-  usePolling(useCallback(() => cargar(true), [cargar]), REFRESCO_MS);
-  useCambios(useCallback(() => cargar(true), [cargar]));
+  const enLinea = useEnVivo(useCallback(() => cargar(true), [cargar]));
 
   const cambiarEstatus = async (estatus) => {
     setCambiando(estatus);
@@ -557,8 +554,8 @@ export default function IsmMesaDashboardPage() {
               <Box sx={{ ...cardSx, px: 1.75, py: 1.4, gridColumn: { xs: '1 / -1', lg: 'auto' }, display: 'flex', flexDirection: { xs: 'row', lg: 'column' }, alignItems: { xs: 'center', lg: 'stretch' }, justifyContent: 'space-between', gap: 1 }}>
                 <Button size="small" variant="outlined" onClick={() => cargar()} startIcon={<RefreshOutlined sx={{ fontSize: 16 }} />} sx={{ height: 30, borderColor: C.border, color: C.navy, fontWeight: 600, fontSize: '0.76rem' }}>{tx('Actualizar', 'Refresh')}</Button>
                 <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
-                  <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: C.green, boxShadow: '0 0 0 3px #DCF5E6', flexShrink: 0 }} />
-                  <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>{tx('En vivo', 'Live')} · <HaceCuanto desde={actualizado} /></Typography>
+                  <Box sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: enLinea ? C.green : C.faint, boxShadow: enLinea ? '0 0 0 3px #DCF5E6' : 'none', flexShrink: 0 }} title={enLinea ? '' : 'Reconectando…'} />
+                  <Typography noWrap sx={{ fontSize: '0.68rem', color: C.muted }}>{enLinea ? tx('En vivo', 'Live') : tx('Reconectando', 'Reconnecting')} · <HaceCuanto desde={actualizado} /></Typography>
                 </Stack>
               </Box>
             </Box>

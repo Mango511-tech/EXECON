@@ -29,7 +29,7 @@ import {
 import { DataGrid } from '@mui/x-data-grid';
 import ReactECharts from 'echarts-for-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import usePolling from '../hooks/usePolling';
+import useEnVivo from '../hooks/useEnVivo';
 
 import { usePreferences } from '../context/PreferencesContext';
 import DashboardLayout from '../layouts/DashboardLayout';
@@ -557,7 +557,7 @@ function DashboardPage({ embedded = false }) {
   }, [loadDashboard]);
 
   // Refresco automático del tablero (estatus del personal en tiempo casi real)
-  usePolling(loadDashboard, embedded ? 60000 : 10000);
+  useEnVivo(loadDashboard);
 
   const handleCardClick = (cardId) => {
     setSelectedStatus((prev) => (prev === cardId ? null : cardId));
