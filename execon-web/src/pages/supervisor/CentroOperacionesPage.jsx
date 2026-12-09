@@ -366,7 +366,6 @@ function DisponibilidadPorHora({ horas, horaActual }) {
 function OnsitesDelDia({ inc }) {
   const filas = [
     ['Pendientes', inc.pendientes, C.orange],
-    ['Asignados, por iniciar', inc.asignados, C.blue],
     ['En atención', inc.enAtencion, C.purple],
     ['Finalizados hoy', inc.finalizadosHoy, C.green],
   ];

@@ -42,6 +42,17 @@ export function usuarioEsDistribuidor() {
   }
 }
 
+// Demora en atención: de creado a inicio de atención; si no ha empezado, sigue corriendo.
+// En rojo cuando un P1/P2 pasa de MIN_CRITICO_SIN_ASIGNAR minutos.
+export function demoraDe(i) {
+  if (i.demoraMin == null) return null;
+  return {
+    min: i.demoraMin,
+    corriendo: !i.atencion && i.estatus !== 'FINALIZADO',
+    tarde: ['P1', 'P2'].includes(i.prioridad) && i.demoraMin > MIN_CRITICO_SIN_ASIGNAR,
+  };
+}
+
 export function ubicacionDe(i, tx = (es) => es) {
   return [i.sitio, i.plaza].filter(Boolean).join(' · ') || tx('Sin ubicación', 'No location');
 }
@@ -53,7 +64,7 @@ export function calcularAlertas(incidentes, tx) {
       const p = PRIORIDAD[i.prioridad];
       list.push({
         key: `c${i.id}`, icon: ReportProblemOutlined, color: C.redText, bg: '#FDECEC',
-        texto: `${i.folio} ${tx(p.label, p.en).toLowerCase()} ${tx('sin asignar', 'unassigned')} · ${minutosTexto(i.minutosAbierto)}`,
+        texto: `${i.folio} ${p.label} ${tx('sin asignar', 'unassigned')} · ${minutosTexto(i.minutosAbierto)}`,
       });
     }
     if (i.estatus === 'EN ATENCION' && i.minutosAbierto >= MIN_EN_ATENCION_LARGO) {

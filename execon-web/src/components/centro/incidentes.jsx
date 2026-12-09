@@ -26,7 +26,7 @@ import { useEffect, useState } from 'react';
 import api from '../../api/client';
 import { usePreferences } from '../../context/PreferencesContext';
 import useTx from '../../hooks/useTx';
-import { ESTATUS_INC, ESTATUS_ISM, getNombreUsuario, ubicacionDe } from './incidentesUtil';
+import { ESTATUS_INC, ESTATUS_ISM, demoraDe, getNombreUsuario, ubicacionDe } from './incidentesUtil';
 import { C, MONO, cardSx, minutosTexto } from './tokens';
 import { ChipPrioridad, Etiqueta, HaceCuanto, Titulo } from './ui';
 
@@ -44,6 +44,18 @@ function Chip({ s }) {
 }
 
 export const ChipEstatusInc = ({ estatus }) => <Chip s={ESTATUS_INC[estatus] || ESTATUS_INC.PENDIENTE} />;
+export function Demora({ incidente }) {
+  const tx = useTx();
+  const d = demoraDe(incidente);
+  if (!d) return <Typography component="span" sx={{ fontSize: '0.76rem', color: C.faint }}>—</Typography>;
+  return (
+    <Typography component="span" title={d.corriendo ? tx('Aún sin iniciar atención', 'Not started yet') : tx('De creado a inicio de atención', 'From created to work started')}
+      sx={{ fontSize: '0.78rem', fontWeight: d.tarde ? 700 : 500, color: d.tarde ? C.red : C.text, fontStyle: d.corriendo ? 'italic' : 'normal' }}>
+      {minutosTexto(d.min)}
+    </Typography>
+  );
+}
+
 export const ChipEstatusIsm = ({ estatus }) => <Chip s={ESTATUS_ISM[estatus] || ESTATUS_ISM.sin_reportar} />;
 
 // Tarjeta En vivo: crear, una segunda acción, alertas y hora del último refresco

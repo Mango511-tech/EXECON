@@ -185,6 +185,7 @@ router.get('/hoy', soloSupervision, async (req, res) => {
           inc.id, inc.folio, inc.resumen, inc.prioridad, inc.estatus,
           inc.plaza, inc.sitio,
           (inc.inicio_atencion IS NOT NULL) AS atendiendo,
+          GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(inc.inicio_atencion, inc.cerrado, NOW()) - inc.creado)) / 60))::int AS "demoraMin",
           u.nombre_completo AS ingeniero,
           GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - inc.creado)) / 60))::int AS "minutosAbierto"
         FROM inc
@@ -695,6 +696,7 @@ router.get('/incidentes', conDistribuidor, async (req, res) => {
                THEN GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(inc.cerrado, NOW()) - inc.inicio_atencion)) / 60))::int
           END AS "minutosAtencion",
           (inc.inicio_atencion IS NOT NULL) AS atendiendo,
+          GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(inc.inicio_atencion, inc.cerrado, NOW()) - inc.creado)) / 60))::int AS "demoraMin",
           COALESCE(i.compania, i.cliente_nombre) AS cliente,
           TO_CHAR(i.inicio_atencion, 'YYYY-MM-DD"T"HH24:MI') AS atencion,
           TO_CHAR(i.finalizado_en, 'YYYY-MM-DD"T"HH24:MI') AS finalizado,

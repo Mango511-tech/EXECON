@@ -189,7 +189,6 @@ function AbiertosPorEstatus({ r }) {
   const tx = useTx();
   const filas = [
     [tx('Pendientes', 'Pending'), r.pendientes, C.orange],
-    [tx('Por iniciar', 'Not started'), r.porIniciar, C.blue],
     [tx('En atención', 'In progress'), r.atendiendo, C.purple],
     [tx('Finalizados hoy', 'Completed today'), r.finalizadosHoy, C.green],
   ];

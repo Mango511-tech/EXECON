@@ -75,6 +75,7 @@ router.get('/', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA')
         TO_CHAR(i.creado_en, 'YYYY-MM-DD"T"HH24:MI') AS "fechaCreado",
         TO_CHAR(i.inicio_atencion, 'YYYY-MM-DD"T"HH24:MI') AS "fechaAtencion",
         TO_CHAR(i.finalizado_en, 'YYYY-MM-DD"T"HH24:MI') AS "fechaFinalizado",
+        GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(i.inicio_atencion, i.finalizado_en, NOW()) - i.creado_en)) / 60))::int AS "demoraMin",
         ${apoyo.columnas}
       FROM public.incidentes i
       LEFT JOIN public.usuarios u ON u.id = i.id_ism_asignado

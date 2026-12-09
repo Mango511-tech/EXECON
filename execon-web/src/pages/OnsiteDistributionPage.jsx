@@ -30,6 +30,7 @@ import {
   ChipEstatusInc,
   DetalleIncidente,
   FormularioIncidente,
+  Demora,
   IncidentesPorHora,
   MenuAsignar,
   MenuPendientes,
@@ -121,7 +122,7 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
     const q = busqueda.trim().toLowerCase();
     return incidentes.filter((i) => seg.filtro(i)
       && (!plaza || i.plaza === plaza)
-      && (!q || [i.folio, i.resumen, i.sitio, i.plaza, i.ingeniero].some((v) => safeText(v).toLowerCase().includes(q))));
+      && (!q || [i.folio, i.resumen, i.sitio, i.plaza, i.cliente, i.ingeniero].some((v) => safeText(v).toLowerCase().includes(q))));
   }, [incidentes, segmento, plaza, busqueda]);
 
   return (
@@ -142,7 +143,7 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
         </Select>
         <Box sx={{ ...buscadorSx, width: 160 }}>
           <SearchOutlined sx={{ fontSize: 16, color: C.faint }} />
-          <InputBase value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder={tx('Folio o ubicación', 'Ticket or location')} sx={{ fontSize: '0.76rem', flex: 1 }} />
+          <InputBase value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder={tx('Folio, cliente o ubicación', 'Ticket, customer or location')} sx={{ fontSize: '0.76rem', flex: 1 }} />
         </Box>
       </Stack>
 
@@ -150,7 +151,7 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
         <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr>
-              {[tx('Folio', 'Ticket'), tx('Incidente', 'Incident'), tx('Ubicación', 'Location'), 'ISM/MESA', tx('Estatus', 'Status'), tx('Abierto', 'Open'), ''].map((h) => (
+              {[tx('Folio', 'Ticket'), tx('Incidente', 'Incident'), tx('Cliente', 'Customer'), 'ISM/MESA', tx('Estatus', 'Status'), tx('Demora', 'Delay'), tx('Abierto', 'Open'), ''].map((h) => (
                 <Box component="th" key={h} sx={thSx}>{h}</Box>
               ))}
             </tr>
@@ -162,17 +163,20 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
                 <Box component="tr" key={i.id} sx={{ '&:hover': { bgcolor: C.soft } }}>
                   <Box component="td" sx={tdSx}>
                     <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
-                      <Box component="span" sx={{ fontFamily: MONO, fontWeight: 700, color: C.blue, fontSize: '0.74rem', maxWidth: { lg: 100, xl: 160 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.folio}>{i.folio}</Box>
+                      <Box component="span" sx={{ fontFamily: MONO, fontWeight: 700, color: C.blue, fontSize: '0.74rem', maxWidth: { lg: 88, xl: 160 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.folio}>{i.folio}</Box>
                       <ChipPrioridad prioridad={i.prioridad} />
                     </Stack>
                   </Box>
-                  <Box component="td" sx={{ ...tdSx, fontWeight: 600, width: { lg: '100%' }, maxWidth: { xs: 210, lg: 0 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.resumen}>{i.resumen}</Box>
-                  <Box component="td" sx={{ ...tdSx, color: C.muted, maxWidth: { xs: 150, lg: 120, xl: 170 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={ubicacionDe(i, tx)}>{ubicacionDe(i, tx)}</Box>
+                  <Box component="td" sx={{ ...tdSx, width: { lg: '100%' }, minWidth: { lg: 140 }, maxWidth: { xs: 210, lg: 0 } }}>
+                    <Typography noWrap title={i.resumen} sx={{ fontSize: '0.78rem', fontWeight: 600, color: C.text }}>{i.resumen}</Typography>
+                    <Typography noWrap title={ubicacionDe(i, tx)} sx={{ fontSize: '0.68rem', color: C.muted }}>{ubicacionDe(i, tx)}</Typography>
+                  </Box>
+                  <Box component="td" sx={{ ...tdSx, color: C.secondary, maxWidth: { xs: 130, lg: 80, xl: 150 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.cliente || ''}>{i.cliente || '—'}</Box>
                   <Box component="td" sx={tdSx}>
                     {i.ingeniero ? (
                       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                         <Avatar nombre={i.ingeniero} color={AVATAR_COLORES[(i.idIsm || 0) % AVATAR_COLORES.length]} size={24} />
-                        <Typography noWrap sx={{ fontSize: '0.78rem', maxWidth: { xs: 130, lg: 90, xl: 130 } }} title={i.ingeniero}>{i.ingeniero}</Typography>
+                        <Typography noWrap sx={{ fontSize: '0.78rem', maxWidth: { xs: 130, lg: 70, xl: 130 } }} title={i.ingeniero}>{i.ingeniero}</Typography>
                       </Stack>
                     ) : i.estatus === 'FINALIZADO' ? (
                       <Typography sx={{ fontSize: '0.76rem', color: C.faint }}>—</Typography>
@@ -188,6 +192,7 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
                     )}
                   </Box>
                   <Box component="td" sx={tdSx}><ChipEstatusInc estatus={i.estatus} /></Box>
+                  <Box component="td" sx={tdSx}><Demora incidente={i} /></Box>
                   <Box component="td" sx={tdSx}>
                     <Typography sx={{ fontSize: '0.78rem', fontWeight: color && color !== C.faint ? 700 : 500, color: color && color !== C.faint ? color : C.text }}>
                       {minutosTexto(i.minutosAbierto)}
@@ -312,7 +317,7 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
   const filtrados = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return lista.filter((i) => (!estatus || normalizarEstatus(i.estatus) === estatus)
-      && (!q || [i.folio, i.resumen, i.ubicacion, i.ismMesa].some((v) => safeText(v).toLowerCase().includes(q))));
+      && (!q || [i.folio, i.resumen, i.cliente, i.ismMesa].some((v) => safeText(v).toLowerCase().includes(q))));
   }, [lista, busqueda, estatus]);
 
   const totalPaginas = Math.max(1, Math.ceil(filtrados.length / HISTORIAL_POR_PAGINA));
@@ -321,8 +326,8 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
 
   const exportar = () => descargarCsv(
     `incidentes_historial_${new Date().toISOString().slice(0, 10)}.csv`,
-    ['Fecha', 'Folio', 'Prioridad', 'Resumen', 'Ubicación', 'ISM/MESA', 'Estatus', 'Duración (min)'],
-    filtrados.map((i) => [i.fecha, i.folio, i.prioridad, i.resumen, i.ubicacion, i.ismMesa || 'Sin asignar', ESTATUS_INC[normalizarEstatus(i.estatus)].label, i.duracionMinutos || '']),
+    ['Fecha', 'Folio', 'Prioridad', 'Resumen', 'Cliente', 'ISM/MESA', 'Estatus', 'Demora en atención (min)', 'Duración (min)'],
+    filtrados.map((i) => [i.fecha, i.folio, i.prioridad, i.resumen, i.cliente || '', i.ismMesa || 'Sin asignar', ESTATUS_INC[normalizarEstatus(i.estatus)].label, i.demoraMin ?? '', i.duracionMinutos || '']),
   );
 
   const aDetalle = (i) => ({
@@ -343,7 +348,7 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
         </Select>
         <Box sx={{ ...buscadorSx, width: 220 }}>
           <SearchOutlined sx={{ fontSize: 16, color: C.faint }} />
-          <InputBase value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setPagina(1); }} placeholder={tx('Folio, incidente, ubicación o ISM', 'Ticket, incident, location or ISM')} sx={{ fontSize: '0.76rem', flex: 1 }} />
+          <InputBase value={busqueda} onChange={(e) => { setBusqueda(e.target.value); setPagina(1); }} placeholder={tx('Folio, incidente, cliente o ISM', 'Ticket, incident, customer or ISM')} sx={{ fontSize: '0.76rem', flex: 1 }} />
         </Box>
         {puedeExportar && (
           <Button size="small" variant="outlined" onClick={exportar} startIcon={<DownloadOutlined sx={{ fontSize: 15 }} />}
@@ -360,7 +365,7 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
           <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr>
-                {[tx('Fecha', 'Date'), tx('Folio', 'Ticket'), tx('Prior.', 'Prio.'), tx('Incidente', 'Incident'), tx('Ubicación', 'Location'), 'ISM/MESA', tx('Estatus', 'Status'), tx('Duración', 'Duration'), ''].map((h) => (
+                {[tx('Fecha', 'Date'), tx('Folio', 'Ticket'), tx('Prior.', 'Prio.'), tx('Incidente', 'Incident'), tx('Cliente', 'Customer'), 'ISM/MESA', tx('Estatus', 'Status'), tx('Demora', 'Delay'), tx('Duración', 'Duration'), ''].map((h) => (
                   <Box component="th" key={h} sx={thSx}>{h}</Box>
                 ))}
               </tr>
@@ -371,10 +376,11 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
                   <Box component="td" sx={{ ...tdSx, color: C.muted }}>{fecha(i.fecha)}</Box>
                   <Box component="td" sx={{ ...tdSx, fontFamily: MONO, fontWeight: 700, color: C.blue, fontSize: '0.74rem' }}>{i.folio}</Box>
                   <Box component="td" sx={tdSx}><ChipPrioridad prioridad={safeText(i.prioridad).toUpperCase()} /></Box>
-                  <Box component="td" sx={{ ...tdSx, fontWeight: 600, maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.resumen}>{i.resumen || '—'}</Box>
-                  <Box component="td" sx={{ ...tdSx, color: C.muted, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.ubicacion}</Box>
+                  <Box component="td" sx={{ ...tdSx, fontWeight: 600, maxWidth: { lg: 210, xl: 320 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.resumen}>{i.resumen || '—'}</Box>
+                  <Box component="td" sx={{ ...tdSx, color: C.secondary, maxWidth: { lg: 130, xl: 200 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.cliente || ''}>{i.cliente || '—'}</Box>
                   <Box component="td" sx={tdSx}>{i.ismMesa || <Box component="span" sx={{ color: C.faint }}>{tx('Sin asignar', 'Unassigned')}</Box>}</Box>
                   <Box component="td" sx={tdSx}><ChipEstatusInc estatus={normalizarEstatus(i.estatus)} /></Box>
+                  <Box component="td" sx={tdSx}><Demora incidente={{ ...i, estatus: normalizarEstatus(i.estatus), prioridad: safeText(i.prioridad).toUpperCase(), atencion: i.fechaAtencion }} /></Box>
                   <Box component="td" sx={tdSx}>{i.duracionMinutos ? minutosTexto(i.duracionMinutos) : '—'}</Box>
                   <Box component="td" sx={{ ...tdSx, textAlign: 'right' }}>
                     <IconButton size="small" onClick={() => onVer(aDetalle(i))} title={tx('Ver detalle', 'View details')}><VisibilityOutlined sx={{ fontSize: 16 }} /></IconButton>
@@ -588,7 +594,7 @@ export default function OnsiteDistributionPage() {
               />
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0 }}>
                 <LibresEnMesa libres={datos.libres} ocupados={esDistribuidor ? datos.ocupados : null} onElegir={(anchor, ingeniero) => setMenuPendientes({ anchor, ingeniero })} />
-                <IncidentesPorHora porHora={datos.porHora} />
+                <IncidentesPorHora porHora={datos.porHora} titulo={tx('Atenciones por hora', 'Work per hour')} />
               </Box>
             </Box>
           </>
