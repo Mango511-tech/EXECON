@@ -60,14 +60,15 @@ export function Demora({ incidente }) {
 export const ChipEstatusIsm = ({ estatus }) => <Chip s={ESTATUS_ISM[estatus] || ESTATUS_ISM.sin_reportar} />;
 
 // Tarjeta En vivo: crear, una segunda acción, alertas y hora del último refresco
-export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion }) {
+// soloAcciones: solo los botones (vista del supervisor), sin alerta ni indicador En vivo
+export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion, soloAcciones = false }) {
   const tx = useTx();
   const enLinea = useConexionEnVivo();
   const primera = alertas[0];
-  const btnSx = { flex: 1, minWidth: 0, height: 30, px: 1, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
+  const btnSx = { flex: 1, minWidth: 0, height: soloAcciones ? 34 : 30, px: 1, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
   return (
-    <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-      <Stack direction="row" spacing={0.75}>
+    <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.75, ...(soloAcciones && { justifyContent: 'center' }) }}>
+      <Stack direction={soloAcciones ? 'column' : 'row'} spacing={0.75}>
         <Button
           size="small" variant="contained" disableElevation onClick={onCrear}
           startIcon={<AddOutlined sx={{ fontSize: 16 }} />}
@@ -87,6 +88,7 @@ export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion
           {accion.texto}
         </Button>
       </Stack>
+      {!soloAcciones && <>
       <Tooltip
         placement="bottom-start"
         title={alertas.length > 1 ? <Box>{alertas.map((a) => <div key={a.key}>{a.texto}</div>)}</Box> : ''}
@@ -107,6 +109,7 @@ export function AccionesCard({ actualizado, alertas, onCrear, textoCrear, accion
           {enLinea ? tx('En vivo', 'Live') : tx('Reconectando', 'Reconnecting')} · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
         </Typography>
       </Stack>
+      </>}
     </Box>
   );
 }

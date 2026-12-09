@@ -1,10 +1,8 @@
 import {
   CloseOutlined,
   DownloadOutlined,
-  CheckCircleOutlined,
   ErrorOutlineOutlined,
   PersonOffOutlined,
-  RefreshOutlined,
   ReportProblemOutlined,
   SearchOutlined,
   TimerOutlined,
@@ -19,20 +17,18 @@ import {
   InputBase,
   MenuItem,
   Select,
-  Snackbar,
   Stack,
-  Tooltip,
   Typography,
 } from '@mui/material';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import api from '../../api/client';
-import useEnVivo, { useConexionEnVivo } from '../../hooks/useEnVivo';
+import useEnVivo from '../../hooks/useEnVivo';
 import useRelojLocal from '../../hooks/useRelojLocal';
 import DashboardLayout from '../../layouts/DashboardLayout';
 import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
-import { Avatar, ChipPrioridad, Etiqueta, HaceCuanto, Kpi, Titulo } from '../../components/centro/ui';
+import { Avatar, ChipPrioridad, Etiqueta, Kpi, Titulo } from '../../components/centro/ui';
 import { tituloTask } from '../../components/centro/incidentesUtil';
 
 // Las gráficas históricas (ECharts + DataGrid) solo se descargan si se abre Tendencias.
@@ -116,55 +112,17 @@ function ChipEstatus({ estatus }) {
 
 
 /* ===================== Tarjeta En vivo (como en Horas de jornada) ===================== */
-function LiveCard({ actualizado, alertas, onRefresh, onExport, refrescando }) {
-  const enLinea = useConexionEnVivo();
-  const primera = alertas[0];
-  const btnSx = { flex: 1, minWidth: 0, height: 28, px: 1, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
+function LiveCard({ onExport }) {
+  // Solo la acción: la actualización en vivo sigue funcionando por detrás sin mostrarse
   return (
-    <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-      <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
-        <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: enLinea ? C.green : C.faint, boxShadow: enLinea ? '0 0 0 3px #DCF5E6' : 'none', flexShrink: 0 }} title={enLinea ? '' : 'Reconectando…'} />
-        <Etiqueta color={enLinea ? C.greenText : C.muted}>{enLinea ? 'En vivo' : 'Reconectando'}</Etiqueta>
-        <Typography noWrap sx={{ fontSize: '0.7rem', color: C.muted }}>
-          · <Box component="span" sx={{ fontFamily: MONO }}><HaceCuanto desde={actualizado} /></Box>
-        </Typography>
-      </Stack>
-
-      {/* Alertas dentro de la tarjeta */}
-      <Tooltip
-        placement="bottom-start"
-        title={alertas.length > 1 ? <Box>{alertas.map((a) => <div key={a.key}>{a.texto}</div>)}</Box> : ''}
+    <Box sx={{ ...cardSx, p: 1.5, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      <Button
+        variant="contained" disableElevation onClick={onExport}
+        startIcon={<DownloadOutlined sx={{ fontSize: 16 }} />}
+        sx={{ height: 34, fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap', bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
       >
-        <Stack
-          direction="row" spacing={0.6}
-          sx={{ alignItems: 'center', px: 1, height: 26, borderRadius: 1.5, bgcolor: primera ? primera.bg : '#E9F9F1', minWidth: 0 }}
-        >
-          {primera ? <primera.icon sx={{ fontSize: 14, color: primera.color, flexShrink: 0 }} /> : <CheckCircleOutlined sx={{ fontSize: 14, color: C.greenText }} />}
-          <Typography noWrap sx={{ fontSize: '0.7rem', fontWeight: 600, color: primera ? primera.color : C.greenText, flex: 1, minWidth: 0 }}>
-            {primera ? primera.texto : 'Sin alertas en este momento'}
-          </Typography>
-          {alertas.length > 1 && (
-            <Typography sx={{ fontSize: '0.66rem', fontWeight: 700, color: primera.color, flexShrink: 0 }}>+{alertas.length - 1}</Typography>
-          )}
-        </Stack>
-      </Tooltip>
-
-      <Stack direction="row" spacing={0.75}>
-        <Button
-          size="small" variant="outlined" onClick={onRefresh} disabled={refrescando}
-          startIcon={refrescando ? <CircularProgress size={12} /> : <RefreshOutlined sx={{ fontSize: 15 }} />}
-          sx={{ ...btnSx, borderColor: C.border, color: C.navy }}
-        >
-          Actualizar
-        </Button>
-        <Button
-          size="small" variant="contained" disableElevation onClick={onExport}
-          startIcon={<DownloadOutlined sx={{ fontSize: 15 }} />}
-          sx={{ ...btnSx, bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
-        >
-          Exportar CSV
-        </Button>
-      </Stack>
+        Exportar CSV
+      </Button>
     </Box>
   );
 }
@@ -510,7 +468,7 @@ function VistaHoy({ datos, alertas, actualizado, turno, setParam, onRefresh, ref
 
   return (
     <>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr)) minmax(0, 1.7fr)' }, gap: 1.25, flexShrink: 0 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr)) minmax(0, 0.9fr)' }, gap: 1.25, flexShrink: 0 }}>
         <Kpi
           label="Activos" value={resumen.activos} extra={`/ ${resumen.plantilla}`} color={C.navy}
           serie={serieActivos} serieTitulo="Trabajando por hora · hoy"
@@ -578,14 +536,12 @@ function CentroOperacionesPage() {
 
   const [datosServidor, setDatos] = useState(null);
   const [alertas, setAlertas] = useState([]);
-  const [aviso, setAviso] = useState(null);
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
   const [actualizado, setActualizado] = useState(null);
   // Los contadores de minutos avanzan con un reloj local, sin consultar al servidor
   const datos = useRelojLocal(datosServidor, actualizado);
-  const vistas = useRef(null);
 
   const setParam = useCallback((clave, valor) => {
     setSearchParams((prev) => {
@@ -597,12 +553,6 @@ function CentroOperacionesPage() {
 
   const aplicar = useCallback((data) => {
     const lista = calcularAlertas(data);
-    // Aviso emergente de 2 s solo para alertas nuevas (no en la primera carga)
-    if (vistas.current) {
-      const nueva = lista.find((a) => !vistas.current.has(a.key));
-      if (nueva) setAviso(nueva);
-    }
-    vistas.current = new Set(lista.map((a) => a.key));
     setDatos(data);
     setAlertas(lista);
     setActualizado(Date.now());
@@ -701,16 +651,6 @@ function CentroOperacionesPage() {
       </Box>
 
       {/* Aviso emergente de 2 s cuando aparece una alerta nueva */}
-      <Snackbar
-        open={Boolean(aviso)}
-        autoHideDuration={2000}
-        onClose={() => setAviso(null)}
-        anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
-      >
-        <Alert severity="warning" variant="filled" onClose={() => setAviso(null)} sx={{ fontSize: '0.8rem', alignItems: 'center' }}>
-          {aviso?.texto}
-        </Alert>
-      </Snackbar>
     </DashboardLayout>
   );
 }

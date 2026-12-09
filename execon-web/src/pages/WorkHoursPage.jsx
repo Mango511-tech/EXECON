@@ -7,7 +7,6 @@ import {
   ErrorOutlineOutlined,
   LoginOutlined,
   PersonOffOutlined,
-  RefreshOutlined,
   SearchOutlined,
   WarningAmberOutlined,
 } from '@mui/icons-material';
@@ -146,40 +145,17 @@ function Kpi({ label, value, extra, color, valueColor, progress, barColor, meta,
   );
 }
 
-function LiveCard({ esHoy, ultima, onRefresh, onExport, refreshing }) {
-  const btnSx = { flex: 1, minWidth: 0, px: 1, fontWeight: 600, fontSize: '0.76rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
+function LiveCard({ onExport }) {
+  // Solo la acción: la actualización en vivo sigue funcionando por detrás sin mostrarse
   return (
-    <Box sx={{ ...cardSx, p: 2, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 1 }}>
-      <Box>
-        <Stack direction="row" spacing={0.9} sx={{ alignItems: 'center' }}>
-          <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: esHoy ? C.green : C.faint, boxShadow: esHoy ? '0 0 0 3px #DCF5E6' : 'none' }} />
-          <Typography noWrap sx={{ color: esHoy ? '#0E7A43' : C.muted, fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-            {esHoy ? 'En vivo' : 'Histórico'}
-          </Typography>
-        </Stack>
-        <Typography noWrap sx={{ mt: 1, fontSize: '0.74rem', color: C.secondary }}>
-          {esHoy ? 'Al instante' : 'Sin actualización automática'}
-        </Typography>
-        <Typography noWrap sx={{ mt: 0.25, fontSize: '0.72rem', color: C.faint }}>
-          Última consulta <Box component="span" sx={{ fontFamily: MONO, color: C.secondary }}>{ultima || '—'}</Box>
-        </Typography>
-      </Box>
-      <Stack direction="row" spacing={0.75}>
-        <Button
-          size="small" variant="outlined" onClick={onRefresh} disabled={refreshing}
-          startIcon={refreshing ? <CircularProgress size={13} /> : <RefreshOutlined sx={{ fontSize: 16 }} />}
-          sx={{ ...btnSx, borderColor: C.border, color: C.navy }}
-        >
-          Actualizar
-        </Button>
-        <Button
-          size="small" variant="contained" disableElevation onClick={onExport}
-          startIcon={<DownloadOutlined sx={{ fontSize: 16 }} />}
-          sx={{ ...btnSx, bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
-        >
-          Exportar CSV
-        </Button>
-      </Stack>
+    <Box sx={{ ...cardSx, p: 1.5, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      <Button
+        variant="contained" disableElevation onClick={onExport}
+        startIcon={<DownloadOutlined sx={{ fontSize: 16 }} />}
+        sx={{ height: 34, fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap', bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
+      >
+        Exportar CSV
+      </Button>
     </Box>
   );
 }
@@ -445,7 +421,7 @@ export default function WorkHoursPage() {
         {error && <Alert severity="error" onClose={() => setError('')} sx={{ mb: 2, borderRadius: 2 }}>{error}</Alert>}
 
         {/* KPIs + tarjeta En vivo */}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)', xl: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.35fr)' }, gap: 1.5, mb: 2 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)', xl: 'repeat(5, minmax(0, 1fr)) minmax(0, 0.8fr)' }, gap: 1.5, mb: 2 }}>
           <Kpi
             label="Con registro" value={stats.con} extra={`/ ${stats.total}`} color={C.navy} valueColor={C.text}
             progress={stats.total ? stats.con / stats.total : 0}

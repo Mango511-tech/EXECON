@@ -453,14 +453,14 @@ export default function OnsiteDistributionPage() {
     const lista = calcularAlertas(data.incidentes, tx);
     if (vistas.current) {
       const nueva = lista.find((a) => !vistas.current.has(a.key));
-      if (nueva) setAviso(nueva);
+      if (nueva && esDistribuidor) setAviso(nueva); // el supervisor no recibe avisos emergentes
     }
     vistas.current = new Set(lista.map((a) => a.key));
     setDatos(data);
     setAlertas(lista);
     setActualizado(Date.now());
     setError('');
-  }, [tx]);
+  }, [tx, esDistribuidor]);
 
   const fallo = useCallback((err, silencioso) => {
     if (!silencioso) setError(err.response?.data?.message || tx('No fue posible cargar los incidentes.', 'Could not load the incidents.'));
@@ -562,7 +562,7 @@ export default function OnsiteDistributionPage() {
           !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr)) minmax(0, 1.7fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: esDistribuidor ? 'repeat(6, minmax(0, 1fr)) minmax(0, 1.7fr)' : 'repeat(6, minmax(0, 1fr)) minmax(0, 0.9fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
                 label={tx('Libres en mesa', 'Free at desk')} value={datos.libres.length} color={C.blue}
                 serie={datos.mesaPorHora} serieTitulo={tx('Ingenieros en mesa por hora · hoy', 'Engineers at desk per hour · today')}
@@ -596,7 +596,7 @@ export default function OnsiteDistributionPage() {
                 foot={tx('Hoy, hasta cierre', 'Today, until closed')}
               />
               <AccionesCard
-                actualizado={actualizado} alertas={alertas} onCrear={() => setFormulario({ incidente: null })}
+                actualizado={actualizado} alertas={alertas} onCrear={() => setFormulario({ incidente: null })} soloAcciones={!esDistribuidor}
                 accion={esDistribuidor
                   ? { texto: tx('Actualizar', 'Refresh'), icon: RefreshOutlined, onClick: () => cargar() }
                   : { texto: tx('Exportar', 'Export'), icon: DownloadOutlined, onClick: exportar }}
