@@ -67,9 +67,12 @@ export function calcularAlertas(incidentes, tx) {
   incidentes.forEach((i) => {
     if (i.estatus === 'PENDIENTE' && ['P1', 'P2'].includes(i.prioridad) && i.minutosAbierto >= MIN_CRITICO_SIN_ASIGNAR) {
       const p = PRIORIDAD[i.prioridad];
+      // Con técnico ya asignado la alerta es que no lo ha aceptado
       list.push({
         key: `c${i.id}`, icon: ReportProblemOutlined, color: C.redText, bg: '#FDECEC',
-        texto: `${i.folio} ${p.label} ${tx('sin asignar', 'unassigned')} · ${minutosTexto(i.minutosAbierto)}`,
+        texto: i.ingeniero
+          ? `${i.folio} ${p.label} ${tx('sin aceptar', 'not accepted')} (${i.ingeniero}) · ${minutosTexto(i.minutosAbierto)}`
+          : `${i.folio} ${p.label} ${tx('sin asignar', 'unassigned')} · ${minutosTexto(i.minutosAbierto)}`,
       });
     }
     if (i.estatus === 'EN ATENCION' && i.minutosAbierto >= MIN_EN_ATENCION_LARGO) {

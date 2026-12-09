@@ -246,7 +246,7 @@ export default function DistributorOverviewPage() {
     if (!incidente || !ingeniero) return; // dejó de estar disponible mientras el menú estaba abierto
     setAsignandoId(incidente.id);
     try {
-      await api.put(`/incidentes/${incidente.id}`, { idIsmAsignado: ingeniero.id, estatus: 'EN ATENCION' });
+      await api.put(`/incidentes/${incidente.id}`, { idIsmAsignado: ingeniero.id });
       setMensaje({ tipo: 'success', texto: tx(`${incidente.folio} asignado a ${ingeniero.nombre}.`, `${incidente.folio} assigned to ${ingeniero.nombre}.`) });
       await cargar(true);
     } catch (err) {

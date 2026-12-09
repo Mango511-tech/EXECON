@@ -216,12 +216,12 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
     const parsedCreador = req.usuario.id;
 
     const prioridadLimpia = normalizarPrioridad(prioridad);
-    // Un incidente nuevo nace Pendiente; si se elige técnico al crear, queda asignado
-    // igual que con el botón Asignar. No se puede crear ya finalizado.
-    if (estatusSolicitado === 'FINALIZADO' || (estatusSolicitado === 'EN ATENCION' && !parsedIsmId)) {
+    // Todo incidente nuevo nace Pendiente, aunque ya tenga técnico: pasa a En atención
+    // cuando el ISM lo acepta desde su pantalla.
+    if (estatusSolicitado && estatusSolicitado !== 'PENDIENTE') {
       return res.status(400).json({ success: false, message: 'Un incidente nuevo se crea como Pendiente.' });
     }
-    const estatusInicial = parsedIsmId ? 'EN ATENCION' : 'PENDIENTE';
+    const estatusInicial = 'PENDIENTE';
 
     if (parsedIsmId && estatusInicial !== 'FINALIZADO') {
       const motivo = await motivoNoAsignable(parsedIsmId);
@@ -340,7 +340,7 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
       }
     }
 
-    const estatusLimpio = estatus === undefined ? null : normalizarEstatus(estatus);
+    let estatusLimpio = estatus === undefined ? null : normalizarEstatus(estatus);
     if (estatus !== undefined && !estatusLimpio) {
       return res.status(400).json({ success: false, message: 'El estatus del incidente no es válido.' });
     }
@@ -377,6 +377,12 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
       return res.status(404).json({ success: false, message: 'Incidente no encontrado.' });
     }
     const previo = actual.rows[0];
+
+    // Asignar no inicia la atención: con un técnico nuevo el incidente queda Pendiente
+    // hasta que ese ISM lo acepta (entonces pasa a En atención y se marca el inicio).
+    if (!isIsm && parsedIsmId && parsedIsmId !== previo.id_ism_asignado && estatusLimpio === 'EN ATENCION') {
+      estatusLimpio = 'PENDIENTE';
+    }
 
     // Solo se asigna a quien está disponible (no en comida, offline, fuera de jornada,
     // proyecto o vacaciones) y con menos de 2 onsites abiertos.

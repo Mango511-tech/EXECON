@@ -170,7 +170,7 @@ router.get('/hoy', soloSupervision, async (req, res) => {
         LEFT JOIN LATERAL (
           SELECT inc.folio, inc.resumen, inc.task, inc.sitio, inc.plaza
           FROM inc
-          WHERE inc.id_ism = ing.id AND inc.estatus = 'EN ATENCION'
+          WHERE inc.id_ism = ing.id AND inc.estatus <> 'FINALIZADO'
           ORDER BY (inc.inicio_atencion IS NULL), inc.prioridad, inc.creado
           LIMIT 1
         ) actual ON TRUE
@@ -604,7 +604,7 @@ router.get('/incidentes', conDistribuidor, async (req, res) => {
         WITH ${CTE_INC}
         SELECT
           COUNT(*) FILTER (WHERE estatus = 'PENDIENTE')::int AS pendientes,
-          COUNT(*) FILTER (WHERE estatus = 'PENDIENTE' AND prioridad IN ('P1', 'P2'))::int AS "criticosPendientes",
+          COUNT(*) FILTER (WHERE estatus = 'PENDIENTE' AND id_ism IS NULL AND prioridad IN ('P1', 'P2'))::int AS "criticosPendientes",
           COUNT(*) FILTER (WHERE estatus = 'EN ATENCION')::int AS "enAtencion",
           MAX(EXTRACT(EPOCH FROM (NOW() - COALESCE(inicio_atencion, creado))) / 60)
             FILTER (WHERE estatus = 'EN ATENCION')::int AS "masLargoMin",
@@ -678,7 +678,7 @@ router.get('/incidentes', conDistribuidor, async (req, res) => {
         JOIN public.registros_jornada rj ON rj.id_ingeniero = ing.id AND rj.fecha = CURRENT_DATE
         WHERE rj.estatus = 'mesa'
           AND rj.hora_salida IS NULL
-          AND NOT EXISTS (SELECT 1 FROM inc WHERE inc.id_ism = ing.id AND inc.estatus = 'EN ATENCION')
+          AND NOT EXISTS (SELECT 1 FROM inc WHERE inc.id_ism = ing.id AND inc.estatus <> 'FINALIZADO')
         ORDER BY rj.actualizado_en NULLS LAST, ing.nombre
         `,
         params,
@@ -737,7 +737,7 @@ router.get('/incidentes', conDistribuidor, async (req, res) => {
         LEFT JOIN LATERAL (
           SELECT inc.folio
           FROM inc
-          WHERE inc.id_ism = ing.id AND inc.estatus = 'EN ATENCION'
+          WHERE inc.id_ism = ing.id AND inc.estatus <> 'FINALIZADO'
           ORDER BY (inc.inicio_atencion IS NULL), inc.prioridad, inc.creado
           LIMIT 1
         ) actual ON TRUE
@@ -825,7 +825,7 @@ router.get('/ism-ahora', conDistribuidor, async (req, res) => {
           actual.task AS "incidenteTask",
           (SELECT COUNT(*)::int FROM inc
             WHERE inc.id_ism = ing.id
-              AND (inc.estatus = 'EN ATENCION' OR (inc.estatus = 'FINALIZADO' AND inc.cerrado::date = CURRENT_DATE))) AS "incidentesHoy"
+              AND (inc.estatus <> 'FINALIZADO' OR inc.cerrado::date = CURRENT_DATE)) AS "incidentesHoy"
         FROM ing
         LEFT JOIN public.registros_jornada rj
           ON rj.id_ingeniero = ing.id AND rj.fecha = CURRENT_DATE
@@ -848,7 +848,7 @@ router.get('/ism-ahora', conDistribuidor, async (req, res) => {
         LEFT JOIN LATERAL (
           SELECT inc.id, inc.folio, inc.resumen, inc.task, inc.plaza
           FROM inc
-          WHERE inc.id_ism = ing.id AND inc.estatus = 'EN ATENCION'
+          WHERE inc.id_ism = ing.id AND inc.estatus <> 'FINALIZADO'
           ORDER BY (inc.inicio_atencion IS NULL), inc.prioridad, inc.creado
           LIMIT 1
         ) actual ON TRUE

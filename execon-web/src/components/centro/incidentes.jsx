@@ -370,8 +370,8 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
     setForm((f) => ({
       ...f,
       tecnicoId,
-      // Elegir técnico es asignar; quitarlo regresa el incidente a pendiente
-      ...(f.estatus !== 'FINALIZADO' && { estatus: tecnicoId ? 'EN ATENCION' : 'PENDIENTE' }),
+      // Asignar o cambiar de técnico deja el incidente Pendiente hasta que el ISM lo acepte
+      ...(f.estatus !== 'FINALIZADO' && { estatus: tecnicoId && tecnicoId === original.tecnicoId ? original.estatus : 'PENDIENTE' }),
     }));
   };
 

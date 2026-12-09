@@ -503,7 +503,7 @@ export default function OnsiteDistributionPage() {
     setMenuPendientes(null);
     setAsignandoId(incidenteId);
     try {
-      await api.put(`/incidentes/${incidenteId}`, { idIsmAsignado: ingenieroId, estatus: 'EN ATENCION' });
+      await api.put(`/incidentes/${incidenteId}`, { idIsmAsignado: ingenieroId });
       const inc = datos?.incidentes.find((i) => i.id === incidenteId);
       const nombre = getNombreUsuario(tecnicos.find((t) => t.id === ingenieroId)) || datos?.libres.find((l) => l.id === ingenieroId)?.nombre || '';
       setMensaje({ tipo: 'success', texto: tx(`${inc?.folio || 'Incidente'} asignado${nombre ? ` a ${nombre}` : ''}.`, `${inc?.folio || 'Incident'} assigned${nombre ? ` to ${nombre}` : ''}.`) });
@@ -538,7 +538,7 @@ export default function OnsiteDistributionPage() {
   const r = datos?.resumen;
   const semana = datos?.semana || [];
   const hoy = semana[semana.length - 1] || {};
-  const pendientes = useMemo(() => (datos?.incidentes || []).filter((i) => i.estatus === 'PENDIENTE'), [datos]);
+  const pendientes = useMemo(() => (datos?.incidentes || []).filter((i) => i.estatus === 'PENDIENTE' && !i.ingeniero), [datos]);
   const difFinalizados = r ? r.finalizadosHoy - r.finalizadosAyer : 0;
 
   return (

@@ -212,7 +212,7 @@ function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Etiqueta color={nuevo ? C.orangeDark : C.purple}>{nuevo ? tx('Por iniciar', 'Not started') : tx('Onsite en curso', 'Onsite in progress')}</Etiqueta>
+            <Etiqueta color={nuevo ? C.orangeDark : C.purple}>{nuevo ? tx('Por aceptar', 'To accept') : tx('Onsite en curso', 'Onsite in progress')}</Etiqueta>
             <Typography sx={{ fontFamily: MONO, fontSize: '0.84rem', fontWeight: 800, color: C.blue }}>{i.folio}</Typography>
             <ChipPrioridad prioridad={i.prioridad} />
           </Stack>
@@ -228,7 +228,7 @@ function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
             <Typography sx={{ fontSize: '1.05rem', fontWeight: 800, color: C.text, whiteSpace: 'nowrap' }}>{minutosTexto(nuevo ? i.minutosAbierto : i.minutosAtencion)}</Typography>
           </Box>
           {nuevo ? (
-            <Button variant="contained" disableElevation disabled={guardando} startIcon={<PlayArrowOutlined />} onClick={() => onIniciar(i)} sx={botonSx}>{tx('Iniciar atención', 'Start work')}</Button>
+            <Button variant="contained" disableElevation disabled={guardando} startIcon={<PlayArrowOutlined />} onClick={() => onIniciar(i)} sx={botonSx}>{tx('Aceptar', 'Accept')}</Button>
           ) : (
             <Button variant="contained" disableElevation startIcon={<CheckCircleOutlined />} onClick={() => onAbrir(i)} sx={concluirSx}>{tx('Concluir', 'Complete')}</Button>
           )}
@@ -302,7 +302,7 @@ function Tabla({ abiertos, cerrados, cola, onVer }) {
                 {historial && <Box component="td" sx={{ ...td, ...ancho }}>{fechaCorta(i.finalizado)}</Box>}
                 {vista === 'abiertos' && (
                   <Box component="td" sx={{ ...td, ...ancho }}>
-                    {porIniciar(i) ? <Box component="span" sx={{ px: 1, py: 0.4, borderRadius: 999, bgcolor: '#FDF3E3', color: C.orangeDark, fontSize: '0.7rem', fontWeight: 600 }}>{tx('Por iniciar', 'Not started')}</Box> : <ChipEstatusInc estatus={i.estatus} />}
+                    {porIniciar(i) ? <Box component="span" sx={{ px: 1, py: 0.4, borderRadius: 999, bgcolor: '#FDF3E3', color: C.orangeDark, fontSize: '0.7rem', fontWeight: 600 }}>{tx('Por aceptar', 'To accept')}</Box> : <ChipEstatusInc estatus={i.estatus} />}
                   </Box>
                 )}
                 <Box component="td" sx={{ ...td, fontWeight: 700, color: C.text }}>{minutosTexto(historial ? i.duracionMin : i.minutosAbierto)}</Box>
@@ -389,7 +389,7 @@ function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
       <DialogActions sx={{ p: 2 }}>
         <Button onClick={onClose} disabled={guardando} sx={{ textTransform: 'none', color: C.muted, fontWeight: 700 }}>{tx('Cerrar', 'Close')}</Button>
         {editable && porIniciar(i) && (
-          <Button variant="contained" disableElevation disabled={guardando} onClick={() => onGuardar(i, 'EN ATENCION', nota)} sx={{ ...botonSx, borderRadius: 2 }}>{tx('Iniciar atención', 'Start work')}</Button>
+          <Button variant="contained" disableElevation disabled={guardando} onClick={() => onGuardar(i, 'EN ATENCION', nota)} sx={{ ...botonSx, borderRadius: 2 }}>{tx('Aceptar', 'Accept')}</Button>
         )}
         {editable && !porIniciar(i) && (
           <Button variant="contained" disableElevation disabled={guardando || faltaRetro} title={faltaRetro ? tx('Escribe la retroalimentación para concluir', 'Write the feedback to complete') : undefined} onClick={() => onGuardar(i, 'FINALIZADO', nota, causeCode)} sx={{ ...concluirSx, borderRadius: 2 }}>
@@ -537,7 +537,7 @@ export default function IsmMesaDashboardPage() {
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr)) minmax(0, 0.9fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
                 label={tx('Mis abiertos', 'My open')} value={abiertos.length} color={C.purple} activo={nuevos > 0}
-                foot={nuevos ? tx(`${nuevos} por iniciar`, `${nuevos} not started`) : tx(`${enCurso.length} en atención`, `${enCurso.length} in progress`)}
+                foot={nuevos ? tx(`${nuevos} por aceptar`, `${nuevos} to accept`) : tx(`${enCurso.length} en atención`, `${enCurso.length} in progress`)}
                 footColor={nuevos ? C.orangeDark : undefined}
               />
               <Kpi
