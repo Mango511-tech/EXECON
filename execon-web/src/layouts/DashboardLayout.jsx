@@ -5,6 +5,7 @@ import {
   CheckOutlined,
   ColorLensOutlined,
   LanguageOutlined,
+  BusinessOutlined,
   GroupOutlined,
   GridViewOutlined,
   LogoutOutlined,
@@ -200,6 +201,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
           label: t('navAdministration'),
           items: [
             { text: t('navUsers'), icon: <GroupOutlined />, path: '/usuarios' },
+            { text: t('navClients'), icon: <BusinessOutlined />, path: '/clientes' },
           ],
         },
       ];

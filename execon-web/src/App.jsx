@@ -7,6 +7,7 @@ import {
 
 import CentroOperacionesPage from './pages/supervisor/CentroOperacionesPage';
 import TurnosPage from './pages/supervisor/TurnosPage';
+import ClientesPage from './pages/supervisor/ClientesPage';
 import LoginPage from './pages/LoginPage';
 import OnsiteDistributionPage from './pages/OnsiteDistributionPage';
 import PlanningPage from './pages/PlanningPage';
@@ -233,6 +234,15 @@ function App() {
         element={
           <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>
             <UserManagementPage />
+          </RutaProtegida>
+        }
+      />
+
+      <Route
+        path="/clientes"
+        element={
+          <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>
+            <ClientesPage />
           </RutaProtegida>
         }
       />

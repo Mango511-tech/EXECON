@@ -341,11 +341,16 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
   }));
   const [form, setForm] = useState(original);
   const [apoyos, setApoyos] = useState({ disponible: null, lista: [] });
+  const [clientes, setClientes] = useState(null); // null = sin catálogo (texto libre)
   const [guardando, setGuardando] = useState(false);
   const disp = useDisponibilidad(true);
 
   useEffect(() => {
     let vigente = true;
+    api.get('/clientes?activos=1').then(
+      (res) => { if (vigente && res.data.disponible) setClientes((res.data.data || []).map((c) => c.nombre)); },
+      () => {},
+    );
     api.get('/incidentes/distribuidores').then(
       (res) => { if (vigente) setApoyos({ disponible: res.data.disponible, lista: res.data.data || [] }); },
       () => {},
@@ -432,7 +437,14 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
             {texto('resumen', tx('Resumen / asunto *', 'Summary / subject *'))}
             <Stack direction="row" spacing={2}>
               {selector('prioridad', tx('Prioridad', 'Priority'), ['P1', 'P2', 'P3', 'P4', 'P5'].map((p) => <MenuItem key={p} value={p}>{p}</MenuItem>))}
-              {texto('cliente', tx('Cliente', 'Customer'))}
+              {clientes
+                ? selector('cliente', tx('Cliente', 'Customer'), [
+                  <MenuItem key="ninguno" value=""><em>{tx('Sin cliente', 'No customer')}</em></MenuItem>,
+                  // El cliente guardado se conserva aunque no esté (o ya no esté activo) en el catálogo
+                  ...(original.cliente && !clientes.includes(original.cliente) ? [original.cliente] : []),
+                  ...clientes,
+                ].map((c) => (typeof c === 'string' ? <MenuItem key={c} value={c}>{c}</MenuItem> : c)))
+                : texto('cliente', tx('Cliente', 'Customer'))}
             </Stack>
             <Stack direction="row" spacing={2}>
               {texto('plaza', tx('Plaza', 'Branch'))}
