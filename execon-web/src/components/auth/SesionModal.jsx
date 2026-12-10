@@ -1,10 +1,9 @@
-import { LockOutlined } from '@mui/icons-material';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogContent, Stack, TextField, Typography } from '@mui/material';
 import { useEffect, useState } from 'react';
 
 import { C } from '../centro/tokens';
 import useTx from '../../hooks/useTx';
-import { MIN_INACTIVIDAD, cerrarSesion, leerUsuario, sesionRenovada, sesionVencida, suscribirSesion } from '../../auth/sesion';
+import { cerrarSesion, leerUsuario, sesionRenovada, sesionVencida, suscribirSesion } from '../../auth/sesion';
 
 const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/+$/, '');
 
@@ -63,18 +62,11 @@ export default function SesionModal() {
       <DialogContent sx={{ p: 3 }}>
         <Box component="form" onSubmit={continuar}>
           <Stack spacing={2}>
-            <Stack direction="row" spacing={1.25} sx={{ alignItems: 'center' }}>
-              <Box sx={{ width: 38, height: 38, borderRadius: '50%', bgcolor: '#E8EEF5', display: 'grid', placeItems: 'center' }}>
-                <LockOutlined sx={{ fontSize: 20, color: C.navy }} />
-              </Box>
-              <Box>
-                <Typography sx={{ fontWeight: 700, fontSize: '1rem', color: C.text }}>{tx('Tu sesión expiró', 'Your session expired')}</Typography>
-                <Typography sx={{ fontSize: '0.78rem', color: C.muted }}>
-                  {tx(`Por seguridad se cierra tras ${MIN_INACTIVIDAD} min sin actividad. Escribe tu contraseña para seguir donde estabas.`,
-                    `For security it closes after ${MIN_INACTIVIDAD} min of inactivity. Enter your password to continue where you were.`)}
-                </Typography>
-              </Box>
-            </Stack>
+            <Box component="img" src="/Execon_Logo.png" alt="EXECON Smart Solutions" sx={{ display: 'block', alignSelf: 'center', width: '100%', maxWidth: 260, mt: 0.5 }} />
+            <Box sx={{ textAlign: 'center' }}>
+              <Typography sx={{ fontWeight: 700, fontSize: '1.05rem', color: C.text }}>{tx('Tu sesión expiró', 'Your session expired')}</Typography>
+              <Typography sx={{ fontSize: '0.82rem', color: C.muted, mt: 0.25 }}>{tx('Ingresa tu contraseña', 'Enter your password')}</Typography>
+            </Box>
             <TextField size="small" label={tx('Correo', 'Email')} value={usuario?.correo || ''} disabled fullWidth />
             <TextField
               size="small" type="password" label={tx('Contraseña', 'Password')} value={contrasena} autoFocus fullWidth
