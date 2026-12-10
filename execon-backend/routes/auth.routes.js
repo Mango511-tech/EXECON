@@ -117,6 +117,11 @@ async function verificarCuentaActiva(request, response, next) {
   }
 }
 
+// Sesión corta con renovación deslizante: la página pide un token nuevo mientras
+// el usuario tenga actividad (POST /api/auth/renovar). Tras 15 min sin actividad
+// la página pide la contraseña en un pop-up; el token vence a los 20 min.
+const DURACION_TOKEN = process.env.JWT_DURACION || '20m';
+
 /*
   POST /api/auth/login
 */
@@ -218,7 +223,7 @@ router.post('/login', async (request, response) => {
       },
       process.env.JWT_SECRET,
       {
-        expiresIn: '8h',
+        expiresIn: DURACION_TOKEN,
       },
     );
 
@@ -269,6 +274,23 @@ router.post('/registrar', (request, response) => {
   Las rutas siguientes requieren token y una cuenta activa.
 */
 router.use(verificarToken, verificarCuentaActiva);
+
+/*
+  POST /api/auth/renovar
+  Devuelve un token nuevo para la misma cuenta (solo con un token vigente y la cuenta activa).
+*/
+router.post('/renovar', (request, response) => {
+  const token = jwt.sign(
+    {
+      id: request.usuario.id,
+      rol: request.usuario.rol,
+      nombre: request.usuario.nombre,
+    },
+    process.env.JWT_SECRET,
+    { expiresIn: DURACION_TOKEN },
+  );
+  return response.json({ success: true, token });
+});
 
 /*
   GET /api/auth/me
@@ -656,7 +678,7 @@ router.patch('/cambiar-contrasena', async (request, response) => {
     );
 
     if (!coincide) {
-      return response.status(401).json({
+      return response.status(400).json({
         success: false,
         message: 'La contraseña actual es incorrecta.',
       });

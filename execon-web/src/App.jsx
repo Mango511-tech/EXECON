@@ -17,6 +17,7 @@ import WorkHoursPage from './pages/WorkHoursPage';
 
 import DistributorOverviewPage from './pages/distribuidor/DistributorOverviewPage';
 
+import SesionModal from './components/auth/SesionModal';
 import IsmMesaDashboardPage from './pages/ism/IsmMesaDashboardPage';
 
 // Configuración de roles autorizados
@@ -171,6 +172,7 @@ function SinAccesoPage() {
 
 function App() {
   return (
+    <>
     <Routes>
       <Route
         path="/login"
@@ -344,6 +346,9 @@ function App() {
       <Route path="/" element={<RedireccionInicial />} />
       <Route path="*" element={<RedireccionInicial />} />
     </Routes>
+    {/* Pop-up para volver a entrar cuando la sesión expira (todos los roles) */}
+    <SesionModal />
+    </>
   );
 }
 
