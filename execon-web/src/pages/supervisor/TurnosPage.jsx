@@ -19,7 +19,7 @@ import {
   Typography,
 } from '@mui/material';
 import dayjs from 'dayjs';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import api from '../../api/client';
@@ -27,9 +27,6 @@ import { C, MONO, cardSx, iniciales } from '../../components/centro/tokens';
 import { Etiqueta, Kpi, Titulo } from '../../components/centro/ui';
 import { usePreferences } from '../../context/PreferencesContext';
 import DashboardLayout from '../../layouts/DashboardLayout';
-
-// La vista anterior (turnos con un solo horario) se carga solo si se abre su pestaña.
-const TurnosAnteriores = lazy(() => import('../ShiftManagementPage'));
 
 /* ===================== Utilidades ===================== */
 const DIAS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -396,7 +393,7 @@ function TablaRotacion({ equipo, hoyIso, onEditarCelda, onEditarPeriodo, onGener
         </Titulo>
         {rota && (
           <Button size="small" variant="contained" disableElevation onClick={onGenerar} disabled={ocupado} sx={{ ...btnSx, bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}>
-            Generar con el orden {equipo.ordenRotacion.join('-')}
+            Generar horario
           </Button>
         )}
       </Stack>
@@ -645,7 +642,7 @@ function DialogoPeriodo({ periodo, onClose, onGuardar, onEliminar, guardando }) 
 /* ===================== Página ===================== */
 function TurnosPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const vista = ['rotacion', 'actividades', 'anteriores'].includes(searchParams.get('vista')) ? searchParams.get('vista') : 'semana';
+  const vista = ['rotacion', 'actividades'].includes(searchParams.get('vista')) ? searchParams.get('vista') : 'semana';
   const { preferences } = usePreferences();
   const locale = preferences?.idioma === 'en-US' ? 'en-US' : 'es-MX';
 
@@ -799,14 +796,13 @@ function TurnosPage() {
 
   return (
     <DashboardLayout>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: vista === 'anteriores' ? 'auto' : 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-end', borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
           <Box component="button" type="button" onClick={() => setParam('vista', null)} sx={tabSx(vista === 'semana')}>Semana</Box>
           <Box component="button" type="button" onClick={() => setParam('vista', 'rotacion')} sx={tabSx(vista === 'rotacion')}>Rotación</Box>
           <Box component="button" type="button" onClick={() => setParam('vista', 'actividades')} sx={tabSx(vista === 'actividades')}>Actividades</Box>
-          <Box component="button" type="button" onClick={() => setParam('vista', 'anteriores')} sx={tabSx(vista === 'anteriores')}>Turnos y asignaciones (anterior)</Box>
           <Box sx={{ flex: 1 }} />
-          {vista !== 'anteriores' && equipos.length > 0 && (
+          {equipos.length > 0 && (
             <Select
               size="small" value={equipo?.id || ''} onChange={(e) => setParam('equipo', e.target.value)}
               sx={{ mb: 0.75, height: 30, fontSize: '0.78rem', bgcolor: '#FFFFFF', minWidth: 190, '& .MuiSelect-select': { py: 0.5 } }}
@@ -817,66 +813,57 @@ function TurnosPage() {
           )}
         </Box>
 
-        {vista === 'anteriores' ? (
-          <Suspense fallback={<Box sx={{ p: 4, display: 'grid', placeItems: 'center' }}><CircularProgress size={24} /></Box>}>
-            <TurnosAnteriores embedded />
-          </Suspense>
-        ) : (
+        {error && (
+          <Alert severity={sinMigracion ? 'warning' : 'error'} icon={<ErrorOutlineOutlined />} sx={{ borderRadius: 2, flexShrink: 0 }}>
+            {error}
+          </Alert>
+        )}
+        {cargando && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={26} /></Box>}
+        {!cargando && !error && !equipo && (
+          <Alert severity="info" sx={{ borderRadius: 2 }}>Todavía no hay equipos con posiciones. Corre el script de datos de turnos para cargarlos.</Alert>
+        )}
+
+        {equipo && k && (
           <>
-            {error && (
-              <Alert severity={sinMigracion ? 'warning' : 'error'} icon={<ErrorOutlineOutlined />} sx={{ borderRadius: 2, flexShrink: 0 }}>
-                {error}
-                {sinMigracion && ' Mientras tanto puedes usar la pestaña “Turnos y asignaciones (anterior)”.'}
-              </Alert>
-            )}
-            {cargando && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={26} /></Box>}
-            {!cargando && !error && !equipo && (
-              <Alert severity="info" sx={{ borderRadius: 2 }}>Todavía no hay equipos con posiciones. Corre el script de datos de turnos para cargarlos.</Alert>
-            )}
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.6fr)' }, gap: 1.25, flexShrink: 0 }}>
+              <Kpi
+                label="En turno ahora" value={k.enTurno.length} extra={`/ ${k.conHorarioHoy}`} color={C.green}
+                serie={k.porHora} serieTitulo="Posiciones en turno por hora · hoy"
+                foot={k.enComida.length ? `${k.enComida.length} en comida (posición ${k.enComida.map((x) => x.p.numero).join(', ')})` : 'Nadie en comida'}
+              />
+              <Kpi
+                label="Periodo actual" value={periodo ? fmtCorto(periodo.inicio) : '—'} extra={periodo?.fin ? `– ${fmtCorto(periodo.fin)}` : null} color={C.blue}
+                foot={!periodo ? 'Sin periodo vigente' : !equipo.ordenRotacion ? 'Turnos fijos' : diasParaRotar != null ? `Rota en ${diasParaRotar} ${diasParaRotar === 1 ? 'día' : 'días'} (${fmtCorto(dayjs(periodo.fin).add(1, 'day').format(ISO))})` : 'Sin fecha de término'}
+              />
+              <Kpi
+                label="Posiciones" value={equipo.posiciones.length} color={C.purple}
+                foot={equipo.ordenRotacion
+                  ? `${equipo.posiciones.length - k.fijas.length} rotativas · ${k.fijas.length} ${k.fijas.length === 1 ? 'fija' : 'fijas'}${k.fijas.length ? ` (${k.fijas.map((p) => p.numero).join(' y ')})` : ''}`
+                  : 'Todas fijas'}
+              />
+              <Kpi
+                label="Mínimo por hora" value={k.minimo ? k.minimo.minimo : '—'} extra={k.minimo ? (k.minimo.minimo === 1 ? 'persona' : 'personas') : null} color={minimoColor}
+                foot={k.minimo ? k.minimo.foot : 'Sin horarios'} footColor={!k.minimo ? C.muted : k.minimo.minimo === 0 ? C.redText : k.minimo.minimo === 1 ? C.orangeDark : C.muted}
+              />
+              <Kpi
+                label="Sin persona" value={k.sinPersona.length} color={k.sinPersona.length ? C.orange : C.green}
+                foot={!periodo ? 'Sin periodo vigente' : k.sinPersona.length ? `Posición ${k.sinPersona.map((p) => p.numero).join(', ')}` : 'Todas tienen persona este periodo'}
+                footColor={k.sinPersona.length ? C.orangeDark : C.greenText}
+              />
+              <AccionesCard equipo={equipo} onGenerar={generar} onVincular={vincular} ocupado={ocupado} sinLigar={k.sinLigar} />
+            </Box>
 
-            {equipo && k && (
-              <>
-                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.6fr)' }, gap: 1.25, flexShrink: 0 }}>
-                  <Kpi
-                    label="En turno ahora" value={k.enTurno.length} extra={`/ ${k.conHorarioHoy}`} color={C.green}
-                    serie={k.porHora} serieTitulo="Posiciones en turno por hora · hoy"
-                    foot={k.enComida.length ? `${k.enComida.length} en comida (posición ${k.enComida.map((x) => x.p.numero).join(', ')})` : 'Nadie en comida'}
-                  />
-                  <Kpi
-                    label="Periodo actual" value={periodo ? fmtCorto(periodo.inicio) : '—'} extra={periodo?.fin ? `– ${fmtCorto(periodo.fin)}` : null} color={C.blue}
-                    foot={!periodo ? 'Sin periodo vigente' : !equipo.ordenRotacion ? 'Turnos fijos' : diasParaRotar != null ? `Rota en ${diasParaRotar} ${diasParaRotar === 1 ? 'día' : 'días'} (${fmtCorto(dayjs(periodo.fin).add(1, 'day').format(ISO))})` : 'Sin fecha de término'}
-                  />
-                  <Kpi
-                    label="Posiciones" value={equipo.posiciones.length} color={C.purple}
-                    foot={equipo.ordenRotacion
-                      ? `${equipo.posiciones.length - k.fijas.length} rotativas · ${k.fijas.length} ${k.fijas.length === 1 ? 'fija' : 'fijas'}${k.fijas.length ? ` (${k.fijas.map((p) => p.numero).join(' y ')})` : ''}`
-                      : 'Todas fijas'}
-                  />
-                  <Kpi
-                    label="Mínimo por hora" value={k.minimo ? k.minimo.minimo : '—'} extra={k.minimo ? (k.minimo.minimo === 1 ? 'persona' : 'personas') : null} color={minimoColor}
-                    foot={k.minimo ? k.minimo.foot : 'Sin horarios'} footColor={!k.minimo ? C.muted : k.minimo.minimo === 0 ? C.redText : k.minimo.minimo === 1 ? C.orangeDark : C.muted}
-                  />
-                  <Kpi
-                    label="Sin persona" value={k.sinPersona.length} color={k.sinPersona.length ? C.orange : C.green}
-                    foot={!periodo ? 'Sin periodo vigente' : k.sinPersona.length ? `Posición ${k.sinPersona.map((p) => p.numero).join(', ')}` : 'Todas tienen persona este periodo'}
-                    footColor={k.sinPersona.length ? C.orangeDark : C.greenText}
-                  />
-                  <AccionesCard equipo={equipo} onGenerar={generar} onVincular={vincular} ocupado={ocupado} sinLigar={k.sinLigar} />
-                </Box>
-
-                {vista === 'semana' && (
-                  <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 300px', xl: 'minmax(0, 1fr) 330px' }, gap: 1.25, flex: 1, minHeight: 0 }}>
-                    <SemanaPosiciones key={equipo.id} equipo={equipo} ahora={ahora} />
-                    <PanelHoy equipo={equipo} periodo={periodo} ahora={ahora} />
-                  </Box>
-                )}
-                {vista === 'rotacion' && (
-                  <TablaRotacion equipo={equipo} hoyIso={hoyIso} onEditarCelda={onEditarCelda} onEditarPeriodo={setPeriodoEdit} onGenerar={generar} ocupado={ocupado} />
-                )}
-                {vista === 'actividades' && (
-                  <Actividades key={equipo.id} equipo={equipo} actividades={datos.actividades} ahora={ahora} />
-                )}
-              </>
+            {vista === 'semana' && (
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 300px', xl: 'minmax(0, 1fr) 330px' }, gap: 1.25, flex: 1, minHeight: 0 }}>
+                <SemanaPosiciones key={equipo.id} equipo={equipo} ahora={ahora} />
+                <PanelHoy equipo={equipo} periodo={periodo} ahora={ahora} />
+              </Box>
+            )}
+            {vista === 'rotacion' && (
+              <TablaRotacion equipo={equipo} hoyIso={hoyIso} onEditarCelda={onEditarCelda} onEditarPeriodo={setPeriodoEdit} onGenerar={generar} ocupado={ocupado} />
+            )}
+            {vista === 'actividades' && (
+              <Actividades key={equipo.id} equipo={equipo} actividades={datos.actividades} ahora={ahora} />
             )}
           </>
         )}

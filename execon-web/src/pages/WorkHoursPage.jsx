@@ -154,7 +154,7 @@ function LiveCard({ onExport }) {
         startIcon={<DownloadOutlined sx={{ fontSize: 16 }} />}
         sx={{ height: 34, fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap', bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
       >
-        Exportar CSV
+        Exportar Excel
       </Button>
     </Box>
   );
@@ -229,9 +229,9 @@ function DayLine({ r, estado, ahora }) {
   const x1 = pctLinea(ent);
   const x2 = pctLinea(fin);
   const ci = aMinutos(r.inicioComida);
-  const cf = aMinutos(r.finComida);
+  const cf = aMinutos(r.finComida) ?? (r.enComida && ahora != null ? ahora : null);
   const meta = pctLinea(ent + JORNADA_MINUTOS);
-  const tip = `${r.entrada} – ${r.salida || 'en curso'}${r.comidaMin ? ` · comida ${r.comidaMin} min` : ''} · meta ${aHora(ent + JORNADA_MINUTOS)}`;
+  const tip = `${r.entrada} – ${r.salida || 'en curso'}${r.inicioComida ? ` · comida ${r.inicioComida}–${r.finComida || 'en curso'}` : ''} · meta ${aHora(ent + JORNADA_MINUTOS)}`;
   return (
     <Tooltip title={tip} placement="top">
       <Box sx={{ position: 'relative', height: 28 }}>
@@ -270,7 +270,7 @@ async function consultarHoras(fecha) {
   return Array.isArray(response.data?.data) ? response.data.data : [];
 }
 
-const COLS = '200px 58px 66px 62px 72px minmax(170px, 1fr) 110px';
+const COLS = 'minmax(135px, 200px) 52px 98px 60px 64px minmax(130px, 1fr) 102px';
 const FILTROS = [
   ['todos', 'Todos'],
   ['ok', 'Cumplieron'],
@@ -383,20 +383,15 @@ export default function WorkHoursPage() {
     return list;
   }, [datos, esHoy, ahora]);
 
-  const exportar = () => {
-    const header = ['Ingeniero', 'Fecha', 'Entrada', 'Salida', 'Comida (min)', 'Horas de jornada', 'Resultado'];
+  const exportar = async () => {
+    const header = ['Ingeniero', 'Fecha', 'Entrada', 'Salió a comer', 'Regresó de comer', 'Comida (min)', 'Salida', 'Horas de jornada', 'Resultado'];
     const lines = visibles.map((r) => [
-      r.nombre, fecha, r.entrada || '', r.salida || (r.enCurso ? 'En curso' : ''), r.comidaMin,
+      r.nombre, fecha, r.entrada || '', r.inicioComida || '', r.finComida || (r.enComida ? 'En comida' : ''), r.comidaMin || '',
+      r.salida || (r.enCurso ? 'En curso' : ''),
       r.entrada ? formatMinutes(r.minutos) : '', ESTADOS[r.estado].label,
     ]);
-    const csv = [header, ...lines].map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `horas_jornada_${fecha}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const { descargarExcel } = await import('../utils/excel');
+    descargarExcel(`horas_jornada_${fecha}.xlsx`, 'Horas de jornada', header, lines);
   };
 
   const pctOk = stats.total ? Math.round((stats.ok / stats.total) * 100) : 0;
@@ -448,7 +443,7 @@ export default function WorkHoursPage() {
           <LiveCard esHoy={esHoy} ultima={ultima} onRefresh={() => { setRefreshing(true); load(); }} onExport={exportar} refreshing={refreshing} />
         </Box>
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 330px' }, gap: 2, alignItems: 'start' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 290px', xl: 'minmax(0, 1fr) 330px' }, gap: { lg: 1.5, xl: 2 }, alignItems: 'start' }}>
           {/* Tabla con línea del día */}
           <Box sx={{ ...cardSx, overflow: 'hidden' }}>
             <Box sx={{ px: 2.25, pt: 2, pb: 1.75 }}>
@@ -489,13 +484,13 @@ export default function WorkHoursPage() {
             </Box>
 
             <Box sx={{ overflowX: 'auto' }}>
-              <Box sx={{ minWidth: 820 }}>
+              <Box sx={{ minWidth: 735 }}>
                 {/* Encabezado */}
-                <Box sx={{ display: 'grid', gridTemplateColumns: COLS, columnGap: 1.5, alignItems: 'center', px: 2.25, height: 34, bgcolor: C.soft, borderTop: `1px solid ${C.track}`, borderBottom: `1px solid ${C.track}` }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: COLS, columnGap: { xs: 1, xl: 1.5 }, alignItems: 'center', px: 2.25, height: 34, bgcolor: C.soft, borderTop: `1px solid ${C.track}`, borderBottom: `1px solid ${C.track}` }}>
                   <Typography sx={thSx}>Ingeniero</Typography>
                   <Typography sx={thSx}>Entrada</Typography>
+                  <Typography sx={thSx} title="Hora en que salió a comer, hora en que regresó y cuánto duró">Comida</Typography>
                   <Typography sx={thSx}>Salida</Typography>
-                  <Typography sx={thSx}>Comida</Typography>
                   <Typography sx={thSx}>Horas</Typography>
                   <Box sx={{ position: 'relative', height: 14 }}>
                     {HORAS_EJE.filter((h) => nowPct == null || Math.abs(pctLinea(h * 60) - nowPct) > 6).map((h) => (
@@ -526,7 +521,7 @@ export default function WorkHoursPage() {
                         <Box
                           key={r.id}
                           sx={{
-                            display: 'grid', gridTemplateColumns: COLS, columnGap: 1.5, alignItems: 'center', px: 2.25, minHeight: 50,
+                            display: 'grid', gridTemplateColumns: COLS, columnGap: { xs: 1, xl: 1.5 }, alignItems: 'center', px: 2.25, minHeight: 50,
                             borderBottom: `1px solid ${C.track}`, bgcolor: r.estado === 'no' ? '#FFFBF3' : 'transparent',
                             '&:hover': { bgcolor: r.estado === 'no' ? '#FFF7EA' : C.soft },
                           }}
@@ -538,6 +533,14 @@ export default function WorkHoursPage() {
                             <Typography noWrap title={r.nombre} sx={{ fontSize: '0.8rem', fontWeight: 600, color: C.text }}>{r.nombre}</Typography>
                           </Stack>
                           <Typography sx={{ fontFamily: MONO, fontSize: '0.76rem', fontWeight: 500, color: ent == null ? C.faint : tarde ? C.orangeText : C.text }}>{r.entrada || '—'}</Typography>
+                          <Box sx={{ whiteSpace: 'nowrap' }}>
+                            <Typography sx={{ fontFamily: MONO, fontSize: '0.76rem', fontWeight: 500, color: r.inicioComida ? C.text : C.faint }}>
+                              {r.inicioComida ? `${r.inicioComida}–${r.finComida || '··:··'}` : '—'}
+                            </Typography>
+                            {(r.enComida || (r.finComida && r.comidaMin > 0)) && (
+                              <Typography sx={{ fontSize: '0.68rem', fontWeight: r.enComida ? 600 : 400, color: r.enComida ? C.orangeText : C.muted }}>{r.enComida ? 'En comida' : `${r.comidaMin} min`}</Typography>
+                            )}
+                          </Box>
                           {r.salida ? (
                             <Typography sx={{ fontFamily: MONO, fontSize: '0.76rem', fontWeight: 500, color: C.text }}>{r.salida}</Typography>
                           ) : r.enCurso ? (
@@ -545,7 +548,6 @@ export default function WorkHoursPage() {
                           ) : (
                             <Typography sx={{ fontFamily: MONO, fontSize: '0.76rem', color: C.faint }}>—</Typography>
                           )}
-                          <Typography sx={{ fontSize: '0.76rem', color: r.comidaMin ? C.secondary : C.faint, whiteSpace: 'nowrap' }}>{r.comidaMin ? `${r.comidaMin} min` : '—'}</Typography>
                           <Typography sx={{ fontSize: '0.8rem', fontWeight: 700, whiteSpace: 'nowrap', color: ent == null ? C.faint : r.estado === 'no' ? C.orangeText : C.text }}>
                             {ent != null ? formatMinutes(r.minutos) : '—'}
                           </Typography>

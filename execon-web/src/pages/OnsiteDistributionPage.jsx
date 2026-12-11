@@ -1,4 +1,5 @@
 import {
+  AddOutlined,
   DownloadOutlined,
   EditOutlined,
   ErrorOutlineOutlined,
@@ -41,6 +42,7 @@ import {
   MIN_EN_ATENCION_LARGO,
   calcularAlertas,
   getNombreUsuario,
+  horaCorta,
   normalizarEstatus,
   safeText,
   ubicacionDe,
@@ -80,19 +82,6 @@ function duracionCorta(min) {
   return m < 60 ? String(m) : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
 }
 
-function descargarCsv(nombre, encabezados, filas) {
-  const csv = [encabezados, ...filas]
-    .map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
-    .join('\n');
-  const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = nombre;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 // Color del tiempo abierto con las mismas reglas que las alertas
 function colorTiempo(i) {
   if (i.estatus === 'FINALIZADO') return null;
@@ -104,15 +93,18 @@ function colorTiempo(i) {
 const thSx = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', whiteSpace: 'nowrap', textAlign: 'left', px: { lg: 1, xl: 1.25 }, py: 0.75, borderBottom: `1px solid ${C.border}`, bgcolor: C.soft, position: 'sticky', top: 0, zIndex: 1 };
 const tdSx = { px: { lg: 1, xl: 1.25 }, py: 0.7, borderBottom: `1px solid ${C.track}`, fontSize: '0.78rem', color: C.text, verticalAlign: 'middle', whiteSpace: 'nowrap' };
 const segSx = (activo) => ({
-  border: 0, cursor: 'pointer', font: 'inherit', px: 1.1, height: 26, borderRadius: 1.5, whiteSpace: 'nowrap',
+  border: 0, cursor: 'pointer', font: 'inherit', px: { xs: 1.1, lg: 0.8, xl: 1.1 }, height: 26, borderRadius: 1.5, whiteSpace: 'nowrap',
   fontSize: '0.74rem', fontWeight: 600, bgcolor: activo ? '#FFFFFF' : 'transparent', color: activo ? C.navy : C.muted,
   boxShadow: activo ? '0 1px 2px rgba(15,23,42,.12)' : 'none',
 });
 const buscadorSx = { display: 'flex', alignItems: 'center', gap: 0.5, px: 1, height: 30, border: `1px solid ${C.border}`, borderRadius: 1.5, bgcolor: '#FFFFFF' };
 const selectSx = { height: 30, fontSize: '0.76rem', bgcolor: '#FFFFFF', minWidth: 104, '& .MuiSelect-select': { py: 0.5 } };
 
-function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
+// onCrear solo se pasa al supervisor: su botón Crear va en el encabezado
+function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId, onCrear }) {
   const tx = useTx();
+  const { preferences } = usePreferences();
+  const locale = preferences?.idioma === 'en-US' ? 'en-US' : 'es-MX';
   const [segmento, setSegmento] = useState('abiertos');
   const [busqueda, setBusqueda] = useState('');
 
@@ -132,6 +124,7 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
     { clave: 'ism', titulo: 'ISM/MESA', valor: (i) => i.ingeniero, filtrable: true },
     { clave: 'estatus', titulo: tx('Estatus', 'Status'), valor: (i) => tx(ESTATUS_INC[i.estatus]?.label, ESTATUS_INC[i.estatus]?.en), filtrable: true },
     { clave: 'demora', titulo: tx('Demora', 'Delay'), valor: (i) => i.demoraMin },
+    { clave: 'inicio', titulo: tx('Inicio / Fin', 'Start / End'), valor: (i) => i.atencion },
     { clave: 'abierto', titulo: tx('Abierto', 'Open'), valor: (i) => i.minutosAbierto },
     { clave: 'acciones', titulo: '' },
   ], [tx]);
@@ -140,7 +133,7 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
   return (
     <Box sx={{ ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: { xs: 420, lg: 0 } }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', rowGap: 1 }}>
-        <Titulo sub={tx('Pendientes primero, por prioridad', 'Pending first, by priority')}>{tx('Incidentes y onsites', 'Incidents and onsites')}</Titulo>
+        <Titulo sub={onCrear ? null : tx('Pendientes primero, por prioridad', 'Pending first, by priority')}>{tx('Incidentes y onsites', 'Incidents and onsites')}</Titulo>
         <Box sx={{ flex: 1 }} />
         <Stack direction="row" sx={{ bgcolor: '#F1F4F8', borderRadius: 2, p: 0.4 }}>
           {SEGMENTOS.map((s) => (
@@ -149,10 +142,16 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
             </Box>
           ))}
         </Stack>
-        <Box sx={{ ...buscadorSx, width: 160 }}>
+        <Box sx={{ ...buscadorSx, width: { xs: 160, lg: onCrear ? 112 : 160, xl: 160 } }}>
           <SearchOutlined sx={{ fontSize: 16, color: C.faint }} />
           <InputBase value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder={tx('Incidente, task o cliente', 'Incident, task or customer')} sx={{ fontSize: '0.76rem', flex: 1 }} />
         </Box>
+        {onCrear && (
+          <Button size="small" variant="contained" disableElevation onClick={onCrear} startIcon={<AddOutlined sx={{ fontSize: 16 }} />}
+            sx={{ height: 30, fontSize: '0.74rem', fontWeight: 600, bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}>
+            {tx('Crear', 'Create')}
+          </Button>
+        )}
       </Stack>
 
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
@@ -171,16 +170,16 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
                     <Box component="span" sx={{ display: 'block', fontFamily: MONO, fontWeight: 700, color: C.blue, fontSize: '0.74rem', maxWidth: { lg: 96, xl: 160 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.folio}>{i.folio}</Box>
                   </Box>
                   <Box component="td" sx={tdSx}><ChipPrioridad prioridad={i.prioridad} /></Box>
-                  <Box component="td" sx={{ ...tdSx, width: { lg: '100%' }, minWidth: { lg: 110 }, maxWidth: { xs: 210, lg: 0 } }}>
+                  <Box component="td" sx={{ ...tdSx, width: { lg: '100%' }, minWidth: { lg: 74, xl: 110 }, maxWidth: { xs: 210, lg: 0 } }}>
                     <Typography noWrap sx={{ fontFamily: MONO, fontSize: '0.76rem', fontWeight: 600, color: i.task ? C.text : C.faint }}>{i.task || '—'}</Typography>
                     <Typography noWrap title={ubicacionDe(i, tx)} sx={{ fontSize: '0.68rem', color: C.muted }}>{ubicacionDe(i, tx)}</Typography>
                   </Box>
-                  <Box component="td" sx={{ ...tdSx, color: C.secondary, maxWidth: { xs: 130, lg: 80, xl: 150 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.cliente || ''}>{i.cliente || '—'}</Box>
+                  <Box component="td" sx={{ ...tdSx, color: C.secondary, maxWidth: { xs: 130, lg: 62, xl: 150 }, overflow: 'hidden', textOverflow: 'ellipsis' }} title={i.cliente || ''}>{i.cliente || '—'}</Box>
                   <Box component="td" sx={tdSx}>
                     {i.ingeniero ? (
                       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                        <Avatar nombre={i.ingeniero} color={AVATAR_COLORES[(i.idIsm || 0) % AVATAR_COLORES.length]} size={24} />
-                        <Typography noWrap sx={{ fontSize: '0.78rem', maxWidth: { xs: 130, lg: 70, xl: 130 } }} title={i.ingeniero}>{i.ingeniero}</Typography>
+                        <Box sx={{ display: { lg: 'none', xl: 'block' } }}><Avatar nombre={i.ingeniero} color={AVATAR_COLORES[(i.idIsm || 0) % AVATAR_COLORES.length]} size={24} /></Box>
+                        <Typography noWrap sx={{ fontSize: '0.78rem', maxWidth: { xs: 130, lg: 64, xl: 130 } }} title={i.ingeniero}>{i.ingeniero}</Typography>
                       </Stack>
                     ) : i.estatus === 'FINALIZADO' ? (
                       <Typography sx={{ fontSize: '0.76rem', color: C.faint }}>—</Typography>
@@ -197,6 +196,10 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId }) {
                   </Box>
                   <Box component="td" sx={tdSx}><ChipEstatusInc estatus={i.estatus} /></Box>
                   <Box component="td" sx={tdSx}><Demora incidente={i} /></Box>
+                  <Box component="td" sx={tdSx} title={tx('Inicio y fin de la atención', 'Work start and end')}>
+                    <Typography sx={{ fontSize: '0.74rem', lineHeight: 1.35, color: i.atencion ? C.text : C.faint }}>{horaCorta(i.atencion, locale)}</Typography>
+                    <Typography sx={{ fontSize: '0.74rem', lineHeight: 1.35, color: i.finalizado ? C.text : C.faint }}>{horaCorta(i.finalizado, locale)}</Typography>
+                  </Box>
                   <Box component="td" sx={tdSx}>
                     <Typography sx={{ fontSize: '0.78rem', fontWeight: color && color !== C.faint ? 700 : 500, color: color && color !== C.faint ? color : C.text }}>
                       {minutosTexto(i.minutosAbierto)}
@@ -333,6 +336,8 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
     { clave: 'ism', titulo: 'ISM/MESA', valor: (i) => i.ismMesa, filtrable: true },
     { clave: 'estatus', titulo: tx('Estatus', 'Status'), valor: (i) => tx(ESTATUS_INC[normalizarEstatus(i.estatus)].label, ESTATUS_INC[normalizarEstatus(i.estatus)].en), filtrable: true },
     { clave: 'demora', titulo: tx('Demora', 'Delay'), valor: (i) => i.demoraMin },
+    { clave: 'inicio', titulo: tx('Inicio', 'Start'), valor: (i) => i.fechaAtencion },
+    { clave: 'fin', titulo: tx('Fin', 'End'), valor: (i) => i.fechaFinalizado },
     { clave: 'duracion', titulo: tx('Duración', 'Duration'), valor: (i) => i.duracionMinutos || null },
     { clave: 'acciones', titulo: '' },
   ], [tx]);
@@ -342,11 +347,15 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
   const paginaActual = Math.min(pagina, totalPaginas);
   const visibles = tabla.visibles.slice((paginaActual - 1) * HISTORIAL_POR_PAGINA, paginaActual * HISTORIAL_POR_PAGINA);
 
-  const exportar = () => descargarCsv(
-    `incidentes_historial_${new Date().toISOString().slice(0, 10)}.csv`,
-    ['Fecha', 'Incidente', 'Prioridad', 'Task', 'Resumen', 'Cliente', 'ISM/MESA', 'Estatus', 'Demora en atención (min)', 'Duración (min)', 'Cause code'],
-    tabla.visibles.map((i) => [i.fecha, i.folio, i.prioridad, i.task || '', i.resumen, i.cliente || '', i.ismMesa || 'Sin asignar', ESTATUS_INC[normalizarEstatus(i.estatus)].label, i.demoraMin ?? '', i.duracionMinutos || '', i.causeCode || '']),
-  );
+  const exportar = async () => {
+    const { descargarExcel } = await import('../utils/excel');
+    descargarExcel(
+      `incidentes_historial_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      'Historial',
+      ['Fecha', 'Incidente', 'Prioridad', 'Task', 'Resumen', 'Cliente', 'ISM/MESA', 'Estatus', 'Demora en atención (min)', 'Inicio de atención', 'Fin', 'Duración (min)', 'Cause code'],
+      tabla.visibles.map((i) => [i.fecha, i.folio, i.prioridad, i.task || '', i.resumen, i.cliente || '', i.ismMesa || 'Sin asignar', ESTATUS_INC[normalizarEstatus(i.estatus)].label, i.demoraMin ?? '', (i.fechaAtencion || '').replace('T', ' '), (i.fechaFinalizado || '').replace('T', ' '), i.duracionMinutos || '', i.causeCode || '']),
+    );
+  };
 
   const aDetalle = (i) => ({
     id: i.id, folio: i.folio, task: i.task, causeCode: i.causeCode, resumen: i.resumen, descripcion: i.descripcion, prioridad: i.prioridad,
@@ -371,7 +380,7 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
         {puedeExportar && (
           <Button size="small" variant="outlined" onClick={exportar} startIcon={<DownloadOutlined sx={{ fontSize: 15 }} />}
             sx={{ height: 30, fontSize: '0.74rem', fontWeight: 600, borderColor: C.border, color: C.navy }}>
-            {tx('Exportar CSV', 'Export CSV')}
+            {tx('Exportar Excel', 'Export to Excel')}
           </Button>
         )}
       </Stack>
@@ -397,6 +406,8 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
                   <Box component="td" sx={tdSx}>{i.ismMesa || <Box component="span" sx={{ color: C.faint }}>{tx('Sin asignar', 'Unassigned')}</Box>}</Box>
                   <Box component="td" sx={tdSx}><ChipEstatusInc estatus={normalizarEstatus(i.estatus)} /></Box>
                   <Box component="td" sx={tdSx}><Demora incidente={{ ...i, estatus: normalizarEstatus(i.estatus), prioridad: safeText(i.prioridad).toUpperCase(), atencion: i.fechaAtencion }} /></Box>
+                  <Box component="td" sx={{ ...tdSx, color: i.fechaAtencion ? C.text : C.faint }}>{horaCorta(i.fechaAtencion, locale)}</Box>
+                  <Box component="td" sx={{ ...tdSx, color: i.fechaFinalizado ? C.text : C.faint }}>{horaCorta(i.fechaFinalizado, locale)}</Box>
                   <Box component="td" sx={tdSx}>{i.duracionMinutos ? minutosTexto(i.duracionMinutos) : '—'}</Box>
                   <Box component="td" sx={{ ...tdSx, textAlign: 'right' }}>
                     <IconButton size="small" onClick={() => onVer(aDetalle(i))} title={tx('Ver detalle', 'View details')}><VisibilityOutlined sx={{ fontSize: 16 }} /></IconButton>
@@ -519,15 +530,6 @@ export default function OnsiteDistributionPage() {
     setFormulario({ incidente });
   };
 
-  const exportar = () => {
-    if (!datos) return;
-    descargarCsv(
-      `incidentes_en_curso_${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Incidente', 'Prioridad', 'Task', 'Resumen', 'Cliente', 'Ubicación', 'ISM/MESA', 'Estatus', 'Demora (min)', 'Minutos abierto', 'Creado'],
-      datos.incidentes.map((i) => [i.folio, i.prioridad, i.task || '', i.resumen, i.cliente || '', ubicacionDe(i), i.ingeniero || 'Sin asignar', ESTATUS_INC[i.estatus].label, i.demoraMin ?? '', i.minutosAbierto, i.creado]),
-    );
-  };
-
   const tabSx = (activa) => ({
     px: 0.25, pb: 0.75, mr: 3, border: 0, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit',
     fontSize: '0.84rem', fontWeight: activa ? 700 : 500, color: activa ? C.navy : C.muted,
@@ -561,9 +563,9 @@ export default function OnsiteDistributionPage() {
           !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: esDistribuidor ? 'repeat(6, minmax(0, 1fr)) minmax(0, 1.4fr)' : 'repeat(6, minmax(0, 1fr)) minmax(0, 0.9fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: esDistribuidor ? 'repeat(6, minmax(0, 1fr)) minmax(0, 1.4fr)' : 'repeat(6, minmax(0, 1fr))' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
-                label={tx('Libres en mesa', 'Free at desk')} value={datos.libres.length} color={C.blue}
+                label={esDistribuidor ? tx('Libres en mesa', 'Free at desk') : tx('En mesa', 'At desk')} value={datos.libres.length} color={C.blue}
                 serie={datos.mesaPorHora} serieTitulo={tx('Ingenieros en mesa por hora · hoy', 'Engineers at desk per hour · today')}
                 foot={datos.libres.length ? tx('Listos para asignar', 'Ready to assign') : tx('Nadie libre ahora', 'Nobody free now')}
               />
@@ -594,19 +596,17 @@ export default function OnsiteDistributionPage() {
                 serie={semana.map((d) => d.duracion)} serieTitulo={tx('Duración promedio (min) por día · últimos 7 días', 'Average duration (min) per day · last 7 days')}
                 foot={tx('Hoy, hasta cierre', 'Today, until closed')}
               />
-              <AccionesCard
-                actualizado={actualizado} alertas={alertas} onCrear={() => setFormulario({ incidente: null })} soloAcciones={!esDistribuidor}
-                accion={esDistribuidor ? null : { texto: tx('Exportar', 'Export'), icon: DownloadOutlined, onClick: exportar }}
-              />
+              {esDistribuidor && <AccionesCard alertas={alertas} onCrear={() => setFormulario({ incidente: null })} />}
             </Box>
 
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 300px', xl: 'minmax(0, 1fr) 330px' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 270px', xl: 'minmax(0, 1fr) 330px' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
               <TablaTrabajo
                 incidentes={datos.incidentes}
                 asignandoId={asignandoId}
                 onAsignar={(anchor, incidente) => setMenuAsignar({ anchor, incidente })}
                 onVer={setModalDetalle}
                 onEditar={abrirEdicion}
+                onCrear={esDistribuidor ? undefined : () => setFormulario({ incidente: null })}
               />
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0 }}>
                 <LibresEnMesa libres={datos.libres} ocupados={esDistribuidor ? datos.ocupados : null} onElegir={(anchor, ingeniero) => setMenuPendientes({ anchor, ingeniero })} />

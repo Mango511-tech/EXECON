@@ -62,6 +62,16 @@ export function ubicacionDe(i, tx = (es) => es) {
   return i.sitio || tx('Sin ubicación', 'No location');
 }
 
+// '2026-12-10T09:05' -> '09:05' si es de hoy; si no, '10 dic 09:05'
+export function horaCorta(iso, locale = 'es-MX') {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const hora = String(iso).slice(11, 16);
+  if (d.toDateString() === new Date().toDateString()) return hora;
+  return `${new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' }).format(d)} ${hora}`;
+}
+
 export function calcularAlertas(incidentes, tx) {
   const list = [];
   incidentes.forEach((i) => {

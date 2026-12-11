@@ -1,11 +1,7 @@
 import {
   CloseOutlined,
-  DownloadOutlined,
   ErrorOutlineOutlined,
-  PersonOffOutlined,
-  ReportProblemOutlined,
   SearchOutlined,
-  TimerOutlined,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -51,9 +47,7 @@ const ESTATUS = {
 
 
 // Umbrales de las alertas
-const MIN_CRITICO_SIN_ASIGNAR = 15;
 const MIN_SIN_REPORTAR = 120;
-const MIN_EN_ATENCION_LARGO = 240;
 
 /* ===================== Utilidades ===================== */
 
@@ -73,26 +67,6 @@ async function consultarHoy({ turno }) {
   return res.data?.data;
 }
 
-/* ===================== Alertas (cálculo puro) ===================== */
-function calcularAlertas(datos) {
-  const list = [];
-  if (!datos) return list;
-  datos.cola.forEach((c) => {
-    if (['P1', 'P2'].includes(c.prioridad) && !c.ingeniero && c.minutosAbierto >= MIN_CRITICO_SIN_ASIGNAR) {
-      list.push({ key: `c${c.id}`, icon: ReportProblemOutlined, color: C.redText, bg: '#FDECEC', texto: `${c.folio} ${PRIORIDAD[c.prioridad].label.toLowerCase()} sin asignar · ${minutosTexto(c.minutosAbierto)}` });
-    }
-    if (c.ingeniero && c.atendiendo && c.minutosAbierto >= MIN_EN_ATENCION_LARGO) {
-      list.push({ key: `l${c.id}`, icon: TimerOutlined, color: '#B45309', bg: '#FDF3E3', texto: `${c.folio} lleva ${minutosTexto(c.minutosAbierto)} abierto (${c.ingeniero})` });
-    }
-  });
-  datos.ingenieros.forEach((r) => {
-    if (r.estatus === 'sin_reportar' && r.minutosSinReportar >= MIN_SIN_REPORTAR) {
-      list.push({ key: `s${r.id}`, icon: PersonOffOutlined, color: C.redText, bg: '#FDECEC', texto: `${r.nombre} sin reportar · ${minutosTexto(r.minutosSinReportar)} de su turno` });
-    }
-  });
-  return list;
-}
-
 /* ===================== Piezas pequeñas ===================== */
 
 
@@ -110,22 +84,6 @@ function ChipEstatus({ estatus }) {
 
 
 
-
-/* ===================== Tarjeta En vivo (como en Horas de jornada) ===================== */
-function LiveCard({ onExport }) {
-  // Solo la acción: la actualización en vivo sigue funcionando por detrás sin mostrarse
-  return (
-    <Box sx={{ ...cardSx, p: 1.5, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-      <Button
-        variant="contained" disableElevation onClick={onExport}
-        startIcon={<DownloadOutlined sx={{ fontSize: 16 }} />}
-        sx={{ height: 34, fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap', bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
-      >
-        Exportar CSV
-      </Button>
-    </Box>
-  );
-}
 
 /* ===================== Secciones ===================== */
 const selectSx = { height: 30, fontSize: '0.76rem', bgcolor: '#FFFFFF', minWidth: 118, '& .MuiSelect-select': { py: 0.5 } };
@@ -443,7 +401,7 @@ function DetalleIngeniero({ ingeniero, onClose }) {
 }
 
 /* ===================== Vista "Hoy" ===================== */
-function VistaHoy({ datos, alertas, actualizado, turno, setParam, onRefresh, refrescando, onExport }) {
+function VistaHoy({ datos, turno, setParam }) {
   const [seleccionado, setSeleccionado] = useState(null);
   const [filtro, setFiltro] = useState(null);
   const alternar = (k) => () => setFiltro((f) => (f === k ? null : k));
@@ -468,7 +426,7 @@ function VistaHoy({ datos, alertas, actualizado, turno, setParam, onRefresh, ref
 
   return (
     <>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr)) minmax(0, 0.9fr)' }, gap: 1.25, flexShrink: 0 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr))' }, gap: 1.25, flexShrink: 0 }}>
         <Kpi
           label="Activos" value={resumen.activos} extra={`/ ${resumen.plantilla}`} color={C.navy}
           serie={serieActivos} serieTitulo="Trabajando por hora · hoy"
@@ -505,7 +463,6 @@ function VistaHoy({ datos, alertas, actualizado, turno, setParam, onRefresh, ref
           serie={serieRespuesta} serieTitulo="Respuesta promedio (min) por día · últimos 7 días"
           foot={inc.respuestaAyer != null ? `Ayer: ${inc.respuestaAyer} min` : 'De creado a atención'}
         />
-        <LiveCard actualizado={actualizado} alertas={alertas} onRefresh={onRefresh} onExport={onExport} refrescando={refrescando} />
       </Box>
 
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 330px' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
@@ -535,10 +492,8 @@ function CentroOperacionesPage() {
   const turno = searchParams.get('turno') || '';
 
   const [datosServidor, setDatos] = useState(null);
-  const [alertas, setAlertas] = useState([]);
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(true);
-  const [refrescando, setRefrescando] = useState(false);
   const [actualizado, setActualizado] = useState(null);
   // Los contadores de minutos avanzan con un reloj local, sin consultar al servidor
   const datos = useRelojLocal(datosServidor, actualizado);
@@ -552,18 +507,14 @@ function CentroOperacionesPage() {
   }, [setSearchParams]);
 
   const aplicar = useCallback((data) => {
-    const lista = calcularAlertas(data);
     setDatos(data);
-    setAlertas(lista);
     setActualizado(Date.now());
     setError('');
     setCargando(false);
-    setRefrescando(false);
   }, []);
 
   const fallo = useCallback((err, silencioso) => {
     setCargando(false);
-    setRefrescando(false);
     if (!silencioso) setError(err.response?.data?.message || 'No fue posible cargar el centro de operaciones.');
   }, []);
 
@@ -583,23 +534,6 @@ function CentroOperacionesPage() {
 
   // Se actualiza al instante por eventos del servidor, solo en la vista Hoy
   useEnVivo(useCallback(() => { if (vista === 'hoy') cargar(true); }, [cargar, vista]));
-
-  const exportar = () => {
-    if (!datos) return;
-    const header = ['Ingeniero', 'Turno', 'Estado', 'Actividad', 'Entrada', 'Salida', 'Minutos en estatus', 'Incidente actual', 'Abiertos', 'Finalizados hoy'];
-    const lines = datos.ingenieros.map((r) => [
-      r.nombre, r.turno || '', ESTATUS[r.estatus]?.label || r.estatus, r.actividad || '', r.entrada || '', r.salida || '',
-      r.minutosEnEstatus ?? '', r.incidenteFolio ? `${r.incidenteFolio} ${tituloTask(r.incidenteTask, r.incidenteResumen)}` : '', r.abiertos, r.finalizadosHoy,
-    ]);
-    const csv = [header, ...lines].map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `centro_operaciones_${datos.fecha}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-  };
 
   const tabSx = (activa) => ({
     px: 0.25, pb: 0.75, mr: 3, border: 0, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit',
@@ -636,10 +570,7 @@ function CentroOperacionesPage() {
               <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
             ) : datos ? (
               <VistaHoy
-                datos={datos} alertas={alertas} actualizado={actualizado}
-                turno={turno} setParam={setParam}
-                onRefresh={() => { setRefrescando(true); cargar(); }} refrescando={refrescando}
-                onExport={exportar}
+                datos={datos} turno={turno} setParam={setParam}
               />
             ) : null}
           </>
@@ -650,7 +581,6 @@ function CentroOperacionesPage() {
         )}
       </Box>
 
-      {/* Aviso emergente de 2 s cuando aparece una alerta nueva */}
     </DashboardLayout>
   );
 }

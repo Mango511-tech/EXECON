@@ -198,7 +198,10 @@ router.get('/horas', verificarToken, permitirRoles('supervisor', 'admin'), async
               TO_CHAR(rj.hora_salida, 'HH24:MI') AS salida,
               (rj.hora_entrada IS NOT NULL AND rj.hora_salida IS NULL) AS "enCurso",
               TO_CHAR(rj.hora_inicio_comida, 'HH24:MI') AS "inicioComida",
-              TO_CHAR(rj.hora_fin_comida, 'HH24:MI') AS "finComida",
+              -- Si volvió a salir a comer, el regreso guardado es de la comida anterior y no cuenta
+              CASE WHEN rj.hora_fin_comida >= rj.hora_inicio_comida THEN TO_CHAR(rj.hora_fin_comida, 'HH24:MI') END AS "finComida",
+              COALESCE(rj.fecha = CURRENT_DATE AND rj.estatus = 'comida' AND COALESCE(rj.estatus_actual, '') <> 'Break'
+                       AND rj.hora_salida IS NULL AND rj.hora_inicio_comida IS NOT NULL, FALSE) AS "enComida",
               CASE WHEN rj.hora_inicio_comida IS NOT NULL AND rj.hora_fin_comida IS NOT NULL
                         AND rj.hora_fin_comida > rj.hora_inicio_comida
                    THEN ROUND(EXTRACT(EPOCH FROM (rj.hora_fin_comida - rj.hora_inicio_comida)) / 60)::int

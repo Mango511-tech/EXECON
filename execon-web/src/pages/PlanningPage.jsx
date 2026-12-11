@@ -149,7 +149,7 @@ function Calendario({ agentes, eventos, dias, inicioMes, finMes, hoyIdx, cobertu
   return (
     <Box sx={{ ...cardSx, display: 'flex', flexDirection: 'column', minHeight: { xs: 480, lg: 0 }, flex: { lg: 1 }, overflow: 'hidden' }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', rowGap: 1 }}>
-        <Titulo sub="Barras = ausencias · fila superior = ingenieros disponibles por día">Calendario de disponibilidad</Titulo>
+        <Titulo>Calendario de disponibilidad</Titulo>
         <Box sx={{ flex: 1 }} />
         <Stack direction="row" spacing={1.5} sx={{ display: { xs: 'none', md: 'flex' } }}>
           <Box sx={leyendaSx}><Box sx={{ width: 10, height: 8, borderRadius: 0.5, bgcolor: C.blue }} />Vacaciones</Box>

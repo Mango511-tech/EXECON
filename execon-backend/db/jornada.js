@@ -59,11 +59,17 @@ async function setEstatusJornada(userId, estatus, db = pool) {
         estatus_actual = EXCLUDED.estatus_actual,
         hora_entrada = COALESCE(registros_jornada.hora_entrada, EXCLUDED.hora_entrada),
         hora_salida = CASE WHEN EXCLUDED.estatus = 'sin_reportar' THEN CURRENT_TIME ELSE NULL END,
-        hora_inicio_comida = CASE WHEN EXCLUDED.estatus = 'comida' THEN CURRENT_TIME ELSE registros_jornada.hora_inicio_comida END,
-        hora_fin_comida = CASE WHEN registros_jornada.estatus = 'comida' AND EXCLUDED.estatus <> 'comida' THEN CURRENT_TIME ELSE registros_jornada.hora_fin_comida END,
+        -- La comida empieza al entrar a comer y termina con el siguiente cambio. Un Break no cuenta como comida.
+        hora_inicio_comida = CASE
+          WHEN $4 AND NOT (registros_jornada.estatus = 'comida' AND COALESCE(registros_jornada.estatus_actual, '') <> 'Break') THEN CURRENT_TIME
+          ELSE registros_jornada.hora_inicio_comida END,
+        hora_fin_comida = CASE
+          WHEN $4 AND NOT (registros_jornada.estatus = 'comida' AND COALESCE(registros_jornada.estatus_actual, '') <> 'Break') THEN NULL
+          WHEN NOT $4 AND registros_jornada.estatus = 'comida' AND COALESCE(registros_jornada.estatus_actual, '') <> 'Break' THEN CURRENT_TIME
+          ELSE registros_jornada.hora_fin_comida END,
         actualizado_en = NOW()
     `,
-    [Number(userId), clave, etiqueta]
+    [Number(userId), clave, etiqueta, clave === 'comida' && etiqueta !== 'Break']
   );
 
   // Historial para las gráficas del Centro de operaciones (migración 003).
