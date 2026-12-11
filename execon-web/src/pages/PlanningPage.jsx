@@ -5,7 +5,6 @@ import {
   CloseOutlined,
   DownloadOutlined,
   ErrorOutlineOutlined,
-  SearchOutlined,
 } from '@mui/icons-material';
 import {
   Alert,
@@ -15,7 +14,6 @@ import {
   Drawer,
   FormControl,
   IconButton,
-  InputBase,
   InputLabel,
   MenuItem,
   Select,
@@ -32,7 +30,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import api from '../api/client';
 import { AVATAR_COLORES, C, cardSx } from '../components/centro/tokens';
-import { Avatar, Kpi, Titulo } from '../components/centro/ui';
+import { Avatar, Buscador, Etiqueta, Kpi, Segmentos, Titulo } from '../components/centro/ui';
 import { usePreferences } from '../context/PreferencesContext';
 import DashboardLayout from '../layouts/DashboardLayout';
 
@@ -80,7 +78,6 @@ function colorCobertura(disponibles, plantilla, finDeSemana) {
 
 const btnSx = { height: 30, px: 1.25, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
 const selectSx = { height: 30, fontSize: '0.76rem', bgcolor: '#FFFFFF', minWidth: 112, '& .MuiSelect-select': { py: 0.5 } };
-const buscadorSx = { display: 'flex', alignItems: 'center', gap: 0.5, px: 1, height: 30, border: `1px solid ${C.border}`, borderRadius: 1.5, bgcolor: '#FFFFFF' };
 const leyendaSx = { display: 'flex', alignItems: 'center', gap: 0.5, fontSize: '0.66rem', color: C.muted, whiteSpace: 'nowrap' };
 
 /* ===================== Tarjeta de acciones ===================== */
@@ -100,7 +97,7 @@ function AccionesCard({ mes, onPrev, onNext, onHoy, onNuevo, onExportar, exporta
           startIcon={exportando ? <CircularProgress size={12} /> : <DownloadOutlined sx={{ fontSize: 15 }} />}
           sx={{ ...btnSx, borderColor: C.border, color: C.navy }}
         >
-          Excel
+          Exportar Excel
         </Button>
       </Stack>
       <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
@@ -114,7 +111,7 @@ function AccionesCard({ mes, onPrev, onNext, onHoy, onNuevo, onExportar, exporta
 }
 
 /* ===================== Calendario ===================== */
-function Calendario({ agentes, eventos, dias, inicioMes, finMes, hoyIdx, cobertura, plantilla, cargando, locale }) {
+function Calendario({ agentes, eventos, dias, inicioMes, finMes, hoyIdx, cobertura, plantilla, cargando, locale, selector }) {
   const [busqueda, setBusqueda] = useState('');
   const [tipo, setTipo] = useState('');
 
@@ -149,7 +146,8 @@ function Calendario({ agentes, eventos, dias, inicioMes, finMes, hoyIdx, cobertu
   return (
     <Box sx={{ ...cardSx, display: 'flex', flexDirection: 'column', minHeight: { xs: 480, lg: 0 }, flex: { lg: 1 }, overflow: 'hidden' }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', rowGap: 1 }}>
-        <Titulo>Calendario de disponibilidad</Titulo>
+        <Titulo>Disponibilidad del mes</Titulo>
+        {selector}
         <Box sx={{ flex: 1 }} />
         <Stack direction="row" spacing={1.5} sx={{ display: { xs: 'none', md: 'flex' } }}>
           <Box sx={leyendaSx}><Box sx={{ width: 10, height: 8, borderRadius: 0.5, bgcolor: C.blue }} />Vacaciones</Box>
@@ -160,10 +158,7 @@ function Calendario({ agentes, eventos, dias, inicioMes, finMes, hoyIdx, cobertu
           <MenuItem value="VACACIONES">Vacaciones</MenuItem>
           <MenuItem value="PROYECTO">Proyecto</MenuItem>
         </Select>
-        <Box sx={{ ...buscadorSx, width: 170 }}>
-          <SearchOutlined sx={{ fontSize: 16, color: C.faint }} />
-          <InputBase value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar ISM/MESA" sx={{ fontSize: '0.76rem', flex: 1 }} />
-        </Box>
+        <Buscador valor={busqueda} onChange={setBusqueda} placeholder="Buscar ISM/MESA" ancho={170} />
       </Stack>
 
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
@@ -268,6 +263,142 @@ function Calendario({ agentes, eventos, dias, inicioMes, finMes, hoyIdx, cobertu
           ))}
         </Box>
       </Box>
+    </Box>
+  );
+}
+
+/* ===================== Calendario mensual ===================== */
+const primerNombre = (nombre) => String(nombre || '').trim().split(/\s+/)[0] || '—';
+const esFinDeSemana = (d) => d.day() === 0 || d.day() === 6;
+
+function CalendarioMes({ dias, hoyIdx, fueraPorDia, cobertura, plantilla, cargando, diaSel, onElegir, locale, selector }) {
+  const [busqueda, setBusqueda] = useState('');
+  const q = busqueda.trim().toLowerCase();
+  const huecos = (dias[0].day() + 6) % 7; // días del mes anterior en la primera semana (lunes a domingo)
+  const semanas = Math.ceil((huecos + dias.length) / 7);
+  const fmtLargo = useMemo(() => new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }), [locale]);
+  const fmtSemana = useMemo(() => new Intl.DateTimeFormat(locale, { weekday: 'short' }), [locale]);
+
+  return (
+    <Box sx={{ ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: { xs: 560, lg: 0 }, overflow: 'hidden' }}>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', rowGap: 1 }}>
+        <Titulo>Disponibilidad del mes</Titulo>
+        {selector}
+        <Box sx={{ flex: 1 }} />
+        <Stack direction="row" spacing={1.5} sx={{ display: { xs: 'none', md: 'flex' } }}>
+          <Box sx={leyendaSx}><Box sx={{ width: 10, height: 8, borderRadius: 0.5, bgcolor: C.blue }} />Vacaciones</Box>
+          <Box sx={leyendaSx}><Box sx={{ width: 10, height: 8, borderRadius: 0.5, bgcolor: C.orange }} />Proyecto</Box>
+        </Stack>
+        <Buscador valor={busqueda} onChange={setBusqueda} placeholder="Buscar ISM/MESA" ancho={160} />
+      </Stack>
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', bgcolor: C.soft, borderTop: `1px solid ${C.border}`, borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
+        {Array.from({ length: 7 }, (_, i) => (
+          <Typography key={i} sx={{ py: 0.5, textAlign: 'center', fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: i > 4 ? C.faint : C.muted }}>
+            {fmtSemana.format(dias[0].add(i - huecos, 'day').toDate()).replace('.', '')}
+          </Typography>
+        ))}
+      </Box>
+
+      {cargando ? (
+        <Box sx={{ display: 'grid', placeItems: 'center', flex: 1, py: 6 }}><CircularProgress size={26} /></Box>
+      ) : (
+        <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gridTemplateRows: `repeat(${semanas}, minmax(74px, 1fr))` }}>
+          {Array.from({ length: semanas * 7 }, (_, celda) => {
+            const i = celda - huecos;
+            const bordes = { borderRight: (celda + 1) % 7 ? `1px solid ${C.track}` : 0, borderBottom: `1px solid ${C.track}` };
+            if (i < 0 || i >= dias.length) {
+              return (
+                <Box key={celda} sx={{ ...bordes, p: 0.75, bgcolor: '#FBFCFD' }}>
+                  <Typography sx={{ fontSize: '0.74rem', color: '#CBD5E1' }}>{dias[0].add(i, 'day').date()}</Typography>
+                </Box>
+              );
+            }
+            const d = dias[i];
+            const finde = esFinDeSemana(d);
+            const elegido = i === diaSel;
+            const fuera = fueraPorDia[i].filter((f) => !q || f.nombre.toLowerCase().includes(q));
+            return (
+              <Box
+                key={celda} component="button" type="button" onClick={() => onElegir(i)} aria-pressed={elegido}
+                aria-label={`${fmtLargo.format(d.toDate())}: ${finde ? '' : `${cobertura[i]} de ${plantilla} disponibles, `}${fueraPorDia[i].length} fuera`}
+                sx={{
+                  ...bordes, borderTop: 0, borderLeft: 0, font: 'inherit', textAlign: 'left', cursor: 'pointer', p: 0.75, minWidth: 0, overflow: 'hidden',
+                  display: 'flex', flexDirection: 'column', gap: '3px', bgcolor: finde ? '#F4F6F9' : '#FFFFFF',
+                  boxShadow: elegido ? `inset 0 0 0 2px ${C.navy}` : 'none',
+                  '&:hover': { bgcolor: finde ? '#EEF2F6' : C.soft }, '&:focus-visible': { outline: `2px solid ${C.blue}`, outlineOffset: -2 },
+                }}
+              >
+                <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', height: 20, flexShrink: 0 }}>
+                  <Box sx={{ minWidth: 20, height: 20, borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: '0.76rem', fontWeight: 700, bgcolor: i === hoyIdx ? C.red : 'transparent', color: i === hoyIdx ? '#FFFFFF' : finde ? C.muted : C.text }}>
+                    {d.date()}
+                  </Box>
+                  {!finde && <Typography noWrap sx={{ fontSize: '0.66rem', color: C.muted }}><b>{cobertura[i]}</b> de {plantilla}</Typography>}
+                </Box>
+                {!finde && (
+                  <Box sx={{ width: '100%', height: 4, borderRadius: 2, bgcolor: C.track, flexShrink: 0, overflow: 'hidden' }}>
+                    <Box sx={{ height: '100%', width: plantilla ? `${(cobertura[i] / plantilla) * 100}%` : 0, bgcolor: C.blue }} />
+                  </Box>
+                )}
+                {fuera.slice(0, 2).map((f) => {
+                  const t = TIPOS[f.tipo] || TIPOS.VACACIONES;
+                  return (
+                    <Typography key={f.id} noWrap title={`${f.nombre} · ${t.label}`} sx={{ width: '100%', flexShrink: 0, px: 0.6, borderRadius: 0.75, bgcolor: t.bg, color: f.tipo === 'PROYECTO' ? '#B45309' : t.color, fontSize: '0.64rem', fontWeight: 600, lineHeight: '16px' }}>
+                      {primerNombre(f.nombre)} · {t.label}
+                    </Typography>
+                  );
+                })}
+                {fuera.length > 2 && <Typography sx={{ fontSize: '0.62rem', fontWeight: 600, color: C.muted, lineHeight: 1.1 }}>+{fuera.length - 2} más</Typography>}
+              </Box>
+            );
+          })}
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+function FilaAusencia({ f, locale }) {
+  const t = TIPOS[f.tipo] || TIPOS.VACACIONES;
+  const fmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
+  const total = f.fin.diff(f.ini, 'day') + 1;
+  const rango = total === 1 ? fmt.format(f.ini.toDate()) : `${fmt.format(f.ini.toDate())} – ${fmt.format(f.fin.toDate())}`;
+  return (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', py: 0.7, borderBottom: `1px solid ${C.track}` }}>
+      <Avatar nombre={f.nombre} color={f.color} size={26} />
+      <Box sx={{ minWidth: 0, flex: 1 }}>
+        <Typography noWrap title={f.nombre} sx={{ fontSize: '0.78rem', fontWeight: 600, color: C.text }}>{f.nombre}</Typography>
+        <Typography noWrap title={f.comentario || undefined} sx={{ fontSize: '0.68rem', color: C.muted }}>{rango} · {total} {total === 1 ? 'día' : 'días'}</Typography>
+      </Box>
+      <Box component="span" sx={{ px: 0.9, py: 0.2, borderRadius: 999, fontSize: '0.64rem', fontWeight: 700, whiteSpace: 'nowrap', bgcolor: t.bg, color: f.tipo === 'PROYECTO' ? '#B45309' : t.color }}>{t.label}</Box>
+    </Stack>
+  );
+}
+
+function PanelDia({ dia, disponibles, plantilla, fuera, proximas, onRegistrar, locale }) {
+  const texto = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(dia.toDate());
+  return (
+    <Box sx={{ ...cardSx, px: 2, py: 1.5, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <Etiqueta>Día seleccionado</Etiqueta>
+      <Typography sx={{ mt: 0.3, fontSize: '1rem', fontWeight: 700, color: C.text }}>{texto.charAt(0).toUpperCase() + texto.slice(1)}</Typography>
+      <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline', mt: 1 }}>
+        <Typography sx={{ fontSize: '2.1rem', fontWeight: 800, color: C.text, lineHeight: 1 }}>{disponibles}</Typography>
+        <Typography sx={{ fontSize: '0.78rem', color: C.muted }}>de {plantilla} ISM/MESA disponibles</Typography>
+      </Stack>
+      <Box sx={{ mt: 0.9, height: 7, borderRadius: 4, bgcolor: C.track, overflow: 'hidden', flexShrink: 0 }}>
+        <Box sx={{ height: '100%', width: plantilla ? `${(disponibles / plantilla) * 100}%` : 0, bgcolor: C.blue }} />
+      </Box>
+      <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto', mt: 1.5 }}>
+        <Typography sx={{ fontSize: '0.76rem', fontWeight: 700, color: C.secondary }}>Fuera este día ({fuera.length})</Typography>
+        {fuera.length === 0 && <Typography sx={{ py: 0.75, fontSize: '0.76rem', color: C.muted }}>Todos disponibles.</Typography>}
+        {fuera.map((f) => <FilaAusencia key={f.id} f={f} locale={locale} />)}
+        <Typography sx={{ mt: 1.75, fontSize: '0.76rem', fontWeight: 700, color: C.secondary }}>Próximas ausencias</Typography>
+        {proximas.length === 0 && <Typography sx={{ py: 0.75, fontSize: '0.76rem', color: C.muted }}>Ninguna más este mes.</Typography>}
+        {proximas.map((f) => <FilaAusencia key={f.id} f={f} locale={locale} />)}
+      </Box>
+      <Button size="small" variant="outlined" onClick={onRegistrar} startIcon={<AddOutlined sx={{ fontSize: 16 }} />} sx={{ ...btnSx, mt: 1.25, height: 34, flexShrink: 0, borderColor: C.border, color: C.navy }}>
+        Registrar ausencia para este día
+      </Button>
     </Box>
   );
 }
@@ -387,8 +518,8 @@ async function descargarExcel(inicio, fin) {
 }
 
 /* ===================== Panel lateral: registrar ausencia ===================== */
-function PanelRegistro({ abierto, onClose, agentes, onGuardado, onMensaje }) {
-  const [form, setForm] = useState(EMPTY_FORM);
+function PanelRegistro({ abierto, onClose, agentes, onGuardado, onMensaje, fecha }) {
+  const [form, setForm] = useState({ ...EMPTY_FORM, fechaInicio: fecha, fechaFin: fecha });
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const cambiar = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value }));
@@ -480,7 +611,9 @@ function PlanningPage() {
   const [cargandoEventos, setCargandoEventos] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
   const [mes, setMes] = useState(() => dayjs().startOf('month'));
-  const [panel, setPanel] = useState(false);
+  const [panel, setPanel] = useState({ abierto: false, n: 0, fecha: '' }); // n cambia en cada apertura para empezar el formulario limpio
+  const [modo, setModo] = useState('mes'); // mes | persona
+  const [diaElegido, setDiaElegido] = useState(null); // índice del día · null = hoy (o el día 1 en otro mes)
   const [exportando, setExportando] = useState(false);
   const [mensaje, setMensaje] = useState(null);
   const [recarga, setRecarga] = useState(0);
@@ -528,6 +661,9 @@ function PlanningPage() {
   }, [mes, recarga]);
 
   const cambiarMes = (nuevo) => {
+    setDiaElegido(null);
+    // El mismo mes no vuelve a pedir datos
+    if (nuevo.isSame(mes, 'month')) return;
     setCargandoEventos(true);
     setMes(nuevo.startOf('month'));
   };
@@ -554,6 +690,17 @@ function PlanningPage() {
     return dias.map((_, i) => ({ vac: vac[i].size, proy: proy[i].size, fuera: new Set([...vac[i], ...proy[i]]).size }));
   }, [eventos, dias, idsAgentes, inicioMes, finMes]);
 
+  // Ausencias del mes con nombre, color y los días que cubren
+  const ausencias = useMemo(() => eventos.flatMap((e) => {
+    const idx = agentes.findIndex((a) => Number(a.id) === Number(e.agenteId));
+    const rango = idx < 0 ? null : rangoEnMes(e, inicioMes, finMes);
+    if (!rango) return [];
+    return [{ id: e.id, tipo: e.tipo, comentario: e.comentario, nombre: nombreAgente(agentes[idx]), color: AVATAR_COLORES[idx % AVATAR_COLORES.length], desde: rango.desde, hasta: rango.desde + rango.dias - 1, ini: rango.ini, fin: rango.fin }];
+  }), [eventos, agentes, inicioMes, finMes]);
+  const fueraPorDia = useMemo(() => dias.map((_, i) => ausencias.filter((a) => a.desde <= i && i <= a.hasta)), [dias, ausencias]);
+  const diaSel = Math.min(diaElegido ?? hoyIdx ?? 0, dias.length - 1);
+  const proximas = useMemo(() => ausencias.filter((a) => a.desde > diaSel).sort((a, b) => a.desde - b.desde), [ausencias, diaSel]);
+
   const plantilla = agentes.length;
   const cobertura = porDia.map((d) => Math.max(0, plantilla - d.fuera));
 
@@ -571,10 +718,10 @@ function PlanningPage() {
     const base = hoyIdx != null ? hoyIdx : 0;
     const semana = porDia.slice(Math.max(0, base - ((dias[base].day() + 6) % 7)), Math.max(0, base - ((dias[base].day() + 6) % 7)) + 7);
     const proyectoSemana = Math.max(0, ...semana.map((d) => d.proy));
-    // Cobertura mínima en días hábiles desde hoy (o todo el mes)
+    // Día hábil del mes con menos disponibles
     let minimo = null;
     dias.forEach((d, i) => {
-      if ((hoyIdx != null && i < hoyIdx) || d.day() === 0 || d.day() === 6) return;
+      if (esFinDeSemana(d)) return;
       if (minimo == null || cobertura[i] < minimo.valor) minimo = { valor: cobertura[i], dia: d };
     });
     return { fueraHoy, nombresHoy, diasVac, diasProy, personasVac, proyectoSemana, minimo };
@@ -597,6 +744,8 @@ function PlanningPage() {
     }
   };
 
+  const abrirPanel = (fecha = '') => setPanel((ant) => ({ abierto: true, n: ant.n + 1, fecha }));
+  const selector = <Segmentos valor={modo} onChange={setModo} opciones={[['mes', 'Mes'], ['persona', 'Por persona']]} />;
   const onMensaje = useCallback((m) => setMensaje(m), []);
 
   const tabSx = (activa) => ({
@@ -623,7 +772,7 @@ function PlanningPage() {
           <ResumenPeriodo onMensaje={onMensaje} />
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.6fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.9fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
                 label="Fuera hoy" value={k.fueraHoy ?? '—'} extra={k.fueraHoy != null ? `/ ${plantilla}` : null} color={C.blue}
                 serie={hastaHoy(porDia.map((d) => d.fuera))} serieTitulo="Fuera por día · este mes"
@@ -640,9 +789,9 @@ function PlanningPage() {
                 foot={hoyIdx != null ? 'Esta semana' : 'Primera semana del mes'}
               />
               <Kpi
-                label="Cobertura mínima" value={k.minimo ? k.minimo.valor : '—'} extra={k.minimo ? `/ ${plantilla}` : null} color={colorMinimo === C.brandGreen ? C.green : colorMinimo}
+                label="Menos disponibles" value={k.minimo ? k.minimo.valor : '—'} extra={k.minimo ? `/ ${plantilla}` : null} color={colorMinimo === C.brandGreen ? C.green : colorMinimo}
                 serie={cobertura} serieTitulo="Disponibles por día · este mes"
-                foot={k.minimo ? `${fmtDiaMes.format(k.minimo.dia.toDate())} · días hábiles` : 'Sin días hábiles restantes'}
+                foot={k.minimo ? fmtDiaMes.format(k.minimo.dia.toDate()) : 'Sin días hábiles'}
                 footColor={colorMinimo === C.red ? C.redText : C.muted}
               />
               <Kpi
@@ -655,24 +804,39 @@ function PlanningPage() {
                 onPrev={() => cambiarMes(mes.subtract(1, 'month'))}
                 onNext={() => cambiarMes(mes.add(1, 'month'))}
                 onHoy={() => cambiarMes(dayjs())}
-                onNuevo={() => setPanel(true)}
+                onNuevo={() => abrirPanel()}
                 onExportar={exportarMes}
                 exportando={exportando}
               />
             </Box>
 
-            <Calendario
-              agentes={agentes} eventos={eventos} dias={dias} inicioMes={inicioMes} finMes={finMes}
-              hoyIdx={hoyIdx} cobertura={cobertura} plantilla={plantilla}
-              cargando={cargandoAgentes || cargandoEventos} locale={locale}
-            />
+            {modo === 'persona' ? (
+              <Calendario
+                agentes={agentes} eventos={eventos} dias={dias} inicioMes={inicioMes} finMes={finMes}
+                hoyIdx={hoyIdx} cobertura={cobertura} plantilla={plantilla}
+                cargando={cargandoAgentes || cargandoEventos} locale={locale} selector={selector}
+              />
+            ) : (
+              <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 290px', xl: 'minmax(0, 1fr) 340px' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+                <CalendarioMes
+                  dias={dias} hoyIdx={hoyIdx} fueraPorDia={fueraPorDia} cobertura={cobertura} plantilla={plantilla}
+                  cargando={cargandoAgentes || cargandoEventos} diaSel={diaSel} onElegir={setDiaElegido} locale={locale} selector={selector}
+                />
+                <PanelDia
+                  dia={dias[diaSel]} disponibles={cobertura[diaSel]} plantilla={plantilla} fuera={fueraPorDia[diaSel]} proximas={proximas}
+                  onRegistrar={() => abrirPanel(dias[diaSel].format(ISO))} locale={locale}
+                />
+              </Box>
+            )}
           </>
         )}
       </Box>
 
       <PanelRegistro
-        abierto={panel}
-        onClose={() => setPanel(false)}
+        key={panel.n}
+        fecha={panel.fecha}
+        abierto={panel.abierto}
+        onClose={() => setPanel((ant) => ({ ...ant, abierto: false }))}
         agentes={agentes}
         onGuardado={() => { setCargandoEventos(true); setRecarga((r) => r + 1); }}
         onMensaje={onMensaje}
