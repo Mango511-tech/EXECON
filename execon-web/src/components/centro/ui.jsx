@@ -1,4 +1,5 @@
-import { Box, Stack, Tooltip, Typography } from '@mui/material';
+import { SearchOutlined } from '@mui/icons-material';
+import { Box, Button, InputBase, Stack, Tooltip, Typography } from '@mui/material';
 import { memo, useEffect, useState } from 'react';
 
 import useTx from '../../hooks/useTx';
@@ -103,6 +104,67 @@ export function Avatar({ nombre, color, size = 28 }) {
     <Box sx={{ width: size, height: size, flexShrink: 0, borderRadius: '50%', bgcolor: color[0], color: color[1], display: 'grid', placeItems: 'center', fontSize: '0.66rem', fontWeight: 700 }}>
       {iniciales(nombre)}
     </Box>
+  );
+}
+
+// Pestañas segmentadas. opciones: [[clave, texto, conteo?]]
+export function Segmentos({ opciones, valor, onChange }) {
+  return (
+    <Stack direction="row" sx={{ bgcolor: '#F1F4F8', borderRadius: 2, p: 0.4 }}>
+      {opciones.map(([clave, texto, conteo]) => {
+        const activo = clave === valor;
+        return (
+          <Box
+            key={clave} component="button" type="button" aria-pressed={activo} onClick={() => onChange(clave)}
+            sx={{
+              border: 0, cursor: 'pointer', font: 'inherit', px: { xs: 1.1, lg: 0.9, xl: 1.2 }, height: 26, borderRadius: 1.5, whiteSpace: 'nowrap',
+              fontSize: '0.74rem', fontWeight: 600, bgcolor: activo ? '#FFFFFF' : 'transparent', color: activo ? C.navy : C.muted,
+              boxShadow: activo ? '0 1px 2px rgba(15,23,42,.12)' : 'none',
+            }}
+          >
+            {texto}{conteo == null ? '' : ` ${conteo}`}
+          </Box>
+        );
+      })}
+    </Stack>
+  );
+}
+
+export function Buscador({ valor, onChange, placeholder, ancho = 200 }) {
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, px: 1, height: 30, width: ancho, border: `1px solid ${C.border}`, borderRadius: 1.5, bgcolor: '#FFFFFF' }}>
+      <SearchOutlined sx={{ fontSize: 16, color: C.faint }} />
+      <InputBase type="search" value={valor} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} sx={{ fontSize: '0.76rem', flex: 1 }} />
+    </Box>
+  );
+}
+
+// Tarjeta de acciones a la derecha de los indicadores: acción principal + exportar
+export function AccionesVista({ principal, icono, onPrincipal, deshabilitado, exportar, iconoExportar, onExportar }) {
+  const sx = { height: 32, fontSize: '0.76rem', fontWeight: 600, whiteSpace: 'nowrap', textTransform: 'none' };
+  return (
+    <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.9, justifyContent: 'center' }}>
+      <Button size="small" variant="contained" disableElevation disabled={deshabilitado} onClick={onPrincipal} startIcon={icono} sx={{ ...sx, bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}>{principal}</Button>
+      <Button size="small" variant="outlined" onClick={onExportar} startIcon={iconoExportar} sx={{ ...sx, borderColor: C.border, color: C.navy }}>{exportar}</Button>
+    </Box>
+  );
+}
+
+// Lista de barras horizontales. filas: [[texto, valor, color]]
+export function Barras({ filas, anchoTexto = 110 }) {
+  const max = Math.max(1, ...filas.map(([, v]) => v));
+  return (
+    <Stack spacing={1}>
+      {filas.map(([texto, v, color]) => (
+        <Stack key={texto} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <Typography noWrap title={texto} sx={{ width: anchoTexto, flexShrink: 0, fontSize: '0.74rem', color: C.secondary }}>{texto}</Typography>
+          <Box sx={{ flex: 1, height: 7, borderRadius: 4, bgcolor: C.track, overflow: 'hidden' }}>
+            <Box sx={{ width: `${(v / max) * 100}%`, height: '100%', borderRadius: 4, bgcolor: color }} />
+          </Box>
+          <Typography sx={{ width: 26, textAlign: 'right', fontSize: '0.78rem', fontWeight: 700, color: v ? C.text : C.faint }}>{v}</Typography>
+        </Stack>
+      ))}
+    </Stack>
   );
 }
 

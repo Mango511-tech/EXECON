@@ -22,7 +22,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 
 import api from '../api/client';
 import {
@@ -101,12 +101,12 @@ const buscadorSx = { display: 'flex', alignItems: 'center', gap: 0.5, px: 1, hei
 const selectSx = { height: 30, fontSize: '0.76rem', bgcolor: '#FFFFFF', minWidth: 104, '& .MuiSelect-select': { py: 0.5 } };
 
 // onCrear solo se pasa al supervisor: su botón Crear va en el encabezado
-function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId, onCrear }) {
+function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId, onCrear, busquedaInicial = '' }) {
   const tx = useTx();
   const { preferences } = usePreferences();
   const locale = preferences?.idioma === 'en-US' ? 'en-US' : 'es-MX';
   const [segmento, setSegmento] = useState('abiertos');
-  const [busqueda, setBusqueda] = useState('');
+  const [busqueda, setBusqueda] = useState(busquedaInicial);
 
   const conteo = useMemo(() => Object.fromEntries(SEGMENTOS.map((s) => [s.clave, incidentes.filter(s.filtro).length])), [incidentes]);
   const visibles = useMemo(() => {
@@ -144,7 +144,7 @@ function TablaTrabajo({ incidentes, onAsignar, onVer, onEditar, asignandoId, onC
         </Stack>
         <Box sx={{ ...buscadorSx, width: { xs: 160, lg: onCrear ? 112 : 160, xl: 160 } }}>
           <SearchOutlined sx={{ fontSize: 16, color: C.faint }} />
-          <InputBase value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder={tx('Incidente, task o cliente', 'Incident, task or customer')} sx={{ fontSize: '0.76rem', flex: 1 }} />
+          <InputBase type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder={tx('Incidente, task o cliente', 'Incident, task or customer')} sx={{ fontSize: '0.76rem', flex: 1 }} />
         </Box>
         {onCrear && (
           <Button size="small" variant="contained" disableElevation onClick={onCrear} startIcon={<AddOutlined sx={{ fontSize: 16 }} />}
@@ -437,6 +437,7 @@ export default function OnsiteDistributionPage() {
   const esDistribuidor = usuarioEsDistribuidor();
   const [searchParams, setSearchParams] = useSearchParams();
   const vista = searchParams.get('vista') === 'historial' ? 'historial' : 'curso';
+  const clienteInicial = useLocation().state?.cliente; // desde Clientes: "Ver en Incidentes y Onsites"
 
   const [datosServidor, setDatos] = useState(null);
   const [tecnicos, setTecnicos] = useState([]);
@@ -603,6 +604,7 @@ export default function OnsiteDistributionPage() {
               <TablaTrabajo
                 incidentes={datos.incidentes}
                 asignandoId={asignandoId}
+                busquedaInicial={clienteInicial}
                 onAsignar={(anchor, incidente) => setMenuAsignar({ anchor, incidente })}
                 onVer={setModalDetalle}
                 onEditar={abrirEdicion}

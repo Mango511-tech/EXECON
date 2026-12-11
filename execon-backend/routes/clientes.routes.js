@@ -35,6 +35,62 @@ router.get('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (req
   }
 });
 
+/* GET /api/clientes/resumen
+   Todo lo que usa la vista Clientes en una sola consulta: abiertos, P1, incidentes del mes,
+   último incidente, respuesta promedio del mes y la lista de abiertos de cada cliente. */
+const CLAVE_CLIENTE = `LOWER(COALESCE(NULLIF(TRIM(i.compania), ''), NULLIF(TRIM(i.cliente_nombre), '')))`;
+
+router.get('/resumen', permitirRoles('admin', 'supervisor'), async (req, res) => {
+  try {
+    const result = await pool.query(`
+      WITH inc AS (
+        SELECT
+          ${CLAVE_CLIENTE} AS clave,
+          i.id,
+          COALESCE(NULLIF(TRIM(i.folio), ''), 'INC-' || i.id::text) AS folio,
+          COALESCE(NULLIF(UPPER(TRIM(i.prioridad)), ''), 'P3') AS prioridad,
+          CASE
+            WHEN UPPER(TRIM(COALESCE(i.estatus, ''))) = 'FINALIZADO' THEN 'FINALIZADO'
+            WHEN UPPER(TRIM(COALESCE(i.estatus, ''))) IN ('EN ATENCION', 'EN ATENCIÓN', 'ASIGNADO') THEN 'EN ATENCION'
+            ELSE 'PENDIENTE'
+          END AS estatus,
+          i.creado_en AS creado,
+          i.inicio_atencion AS atencion
+        FROM public.incidentes i
+      ),
+      totales AS (
+        SELECT clave,
+          COUNT(*) FILTER (WHERE estatus <> 'FINALIZADO')::int AS abiertos,
+          COUNT(*) FILTER (WHERE estatus <> 'FINALIZADO' AND prioridad = 'P1')::int AS p1,
+          COUNT(*) FILTER (WHERE creado >= DATE_TRUNC('month', CURRENT_DATE))::int AS mes,
+          TO_CHAR(MAX(creado), 'YYYY-MM-DD"T"HH24:MI') AS ultimo,
+          ROUND(AVG(EXTRACT(EPOCH FROM (atencion - creado)) / 60)
+            FILTER (WHERE creado >= DATE_TRUNC('month', CURRENT_DATE) AND atencion >= creado))::int AS respuesta,
+          JSON_AGG(JSON_BUILD_OBJECT('id', id, 'folio', folio, 'prioridad', prioridad, 'estatus', estatus)
+            ORDER BY prioridad, creado) FILTER (WHERE estatus <> 'FINALIZADO') AS lista
+        FROM inc
+        WHERE clave IS NOT NULL
+        GROUP BY clave
+      )
+      SELECT c.id, c.nombre, c.activo,
+        COALESCE(t.abiertos, 0) AS abiertos,
+        COALESCE(t.p1, 0) AS p1,
+        COALESCE(t.mes, 0) AS mes,
+        t.ultimo,
+        t.respuesta,
+        COALESCE(t.lista, '[]'::json) AS lista
+      FROM public.clientes c
+      LEFT JOIN totales t ON t.clave = LOWER(TRIM(c.nombre))
+      ORDER BY c.activo DESC, c.nombre
+    `);
+    return res.json({ success: true, disponible: true, data: result.rows });
+  } catch (error) {
+    if (error.code === SIN_TABLA) return res.json({ success: true, disponible: false, data: [] });
+    console.error('Error al consultar el resumen de clientes:', error);
+    return res.status(500).json({ success: false, message: 'No fue posible consultar los clientes.' });
+  }
+});
+
 /* POST /api/clientes { nombre } */
 router.post('/', permitirRoles('admin', 'supervisor'), async (req, res) => {
   const nombre = nombreLimpio(req.body?.nombre);
