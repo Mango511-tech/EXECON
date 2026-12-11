@@ -145,7 +145,11 @@ app.get('/api/health', async (request, response) => {
    CATÁLOGOS
    ========================================================= */
 
-app.get('/api/catalogos/sitios', async (request, response) => {
+// Permisos de las rutas de este archivo
+const soloSupervision = [verificarToken, permitirRoles('admin', 'supervisor')];
+const conDistribuidor = [verificarToken, permitirRoles('admin', 'supervisor', 'distribuidor')];
+
+app.get('/api/catalogos/sitios', soloSupervision, async (request, response) => {
   try {
     const result = await pool.query(`
       SELECT
@@ -172,9 +176,7 @@ app.get('/api/catalogos/sitios', async (request, response) => {
    GESTIÓN DE USUARIOS
    ========================================================= */
 
-// Solo supervisión puede ver y administrar cuentas (estatus-actividad tiene sus propios roles)
-const soloSupervision = [verificarToken, permitirRoles('admin', 'supervisor')];
-
+// estatus-actividad tiene sus propios roles; el resto es solo de supervisión
 app.get('/api/usuarios', soloSupervision, async (request, response) => {
   try {
     const result = await pool.query(`
@@ -706,7 +708,7 @@ app.put('/api/incidentes/:id', async (request, response) => {
    PLANEACIÓN
    ========================================================= */
 
-app.get('/api/planeacion', async (request, response) => {
+app.get('/api/planeacion', soloSupervision, async (request, response) => {
   const periodo = validarPeriodo(request, response);
   if (!periodo) return;
 
@@ -736,7 +738,7 @@ app.get('/api/planeacion', async (request, response) => {
   }
 });
 
-app.post('/api/planeacion', async (request, response) => {
+app.post('/api/planeacion', soloSupervision, async (request, response) => {
   let client;
 
   try {
@@ -807,7 +809,7 @@ app.post('/api/planeacion', async (request, response) => {
   }
 });
 
-app.get('/api/planeacion/resumen', async (request, response) => {
+app.get('/api/planeacion/resumen', soloSupervision, async (request, response) => {
   const periodo = validarPeriodo(request, response);
   if (!periodo) return;
 
@@ -849,7 +851,7 @@ app.get('/api/planeacion/resumen', async (request, response) => {
   }
 });
 
-app.get('/api/planeacion/exportar', async (request, response) => {
+app.get('/api/planeacion/exportar', soloSupervision, async (request, response) => {
   const periodo = validarPeriodo(request, response);
   if (!periodo) return;
 
@@ -937,7 +939,7 @@ app.get('/api/planeacion/exportar', async (request, response) => {
    ISM/MESA
    ========================================================= */
 
-app.get('/api/ingenieros', async (request, response) => {
+app.get('/api/ingenieros', conDistribuidor, async (request, response) => {
   try {
     const result = await pool.query(`
       SELECT
@@ -963,7 +965,7 @@ app.get('/api/ingenieros', async (request, response) => {
    DASHBOARD
    ========================================================= */
 
-app.get('/api/dashboard/resumen', async (request, response) => {
+app.get('/api/dashboard/resumen', soloSupervision, async (request, response) => {
   try {
     const result = await pool.query(`
       SELECT
@@ -985,7 +987,7 @@ app.get('/api/dashboard/resumen', async (request, response) => {
   }
 });
 
-app.get('/api/dashboard/reincidencia', async (request, response) => {
+app.get('/api/dashboard/reincidencia', soloSupervision, async (request, response) => {
   try {
     const result = await pool.query(`
       SELECT estatus, total FROM vw_dashboard_reincidencia ORDER BY estatus
@@ -997,7 +999,7 @@ app.get('/api/dashboard/reincidencia', async (request, response) => {
   }
 });
 
-app.get('/api/dashboard/disponibilidad', async (request, response) => {
+app.get('/api/dashboard/disponibilidad', soloSupervision, async (request, response) => {
   try {
     const result = await pool.query(`
       SELECT fecha, dia, porcentaje FROM vw_dashboard_disponibilidad ORDER BY fecha
@@ -1009,7 +1011,7 @@ app.get('/api/dashboard/disponibilidad', async (request, response) => {
   }
 });
 
-app.get('/api/dashboard/volumetria', async (request, response) => {
+app.get('/api/dashboard/volumetria', soloSupervision, async (request, response) => {
   try {
     const result = await pool.query(`
       SELECT
