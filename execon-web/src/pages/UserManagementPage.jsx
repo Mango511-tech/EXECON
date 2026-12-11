@@ -184,7 +184,7 @@ function formatDateTime(value, locale = 'es-MX') {
 }
 
 async function apiRequest(endpoint, options = {}) {
-  const token = localStorage.getItem('execon_token');
+  const token = sessionStorage.getItem('execon_token');
   const response = await fetch(`${API_URL}${endpoint}`, {
     ...options,
     headers: {

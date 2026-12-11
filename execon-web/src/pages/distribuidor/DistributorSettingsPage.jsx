@@ -212,10 +212,10 @@ function DistributorSettingsPage() {
       // Actualiza la información local, no el token.
       try {
         const previous = JSON.parse(
-          localStorage.getItem('execon_usuario') || 'null',
+          sessionStorage.getItem('execon_usuario') || 'null',
         );
 
-        localStorage.setItem(
+        sessionStorage.setItem(
           'execon_usuario',
           JSON.stringify({
             ...(previous || {}),

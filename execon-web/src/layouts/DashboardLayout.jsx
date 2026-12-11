@@ -136,7 +136,7 @@ function NavItem({ item }) {
 
 function getStoredUser() {
   try {
-    const user = JSON.parse(localStorage.getItem('execon_usuario') || '{}');
+    const user = JSON.parse(sessionStorage.getItem('execon_usuario') || '{}');
     return user && typeof user === 'object' ? user : {};
   } catch {
     return {};
@@ -208,8 +208,8 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
 
   const handleLogout = () => {
     if (preferences.confirmarCierreSesion && !window.confirm(t('confirmSignOut'))) return;
-    localStorage.removeItem('execon_token');
-    localStorage.removeItem('execon_usuario');
+    sessionStorage.removeItem('execon_token');
+    sessionStorage.removeItem('execon_usuario');
     navigate('/login');
   };
 

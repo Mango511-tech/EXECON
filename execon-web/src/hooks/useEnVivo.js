@@ -36,7 +36,7 @@ function programarReintento() {
 
 async function conectar(esReconexion = false) {
   if (control || !oyentes.size) return;
-  const token = localStorage.getItem('execon_token');
+  const token = sessionStorage.getItem('execon_token');
   if (!token) return programarReintento();
   const actual = new AbortController();
   control = actual;

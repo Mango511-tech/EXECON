@@ -43,12 +43,12 @@ export default function SesionModal() {
       const nuevo = data?.usuario || data?.data?.usuario;
       if (nuevo && usuario?.id && nuevo.id !== usuario.id) {
         // Otra cuenta: se empieza limpio
-        localStorage.setItem('execon_token', token);
-        localStorage.setItem('execon_usuario', JSON.stringify(nuevo));
+        sessionStorage.setItem('execon_token', token);
+        sessionStorage.setItem('execon_usuario', JSON.stringify(nuevo));
         window.location.reload();
         return;
       }
-      if (nuevo) localStorage.setItem('execon_usuario', JSON.stringify({ ...usuario, ...nuevo }));
+      if (nuevo) sessionStorage.setItem('execon_usuario', JSON.stringify({ ...usuario, ...nuevo }));
       sesionRenovada(token);
     } catch (err) {
       setError(err.message || tx('No fue posible iniciar sesión.', 'Could not sign in.'));

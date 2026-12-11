@@ -73,9 +73,9 @@ export default function SettingsPage({ layout = 'supervisor' }) {
       setAccount(data.data);
       // Conserva los campos de sesión existentes; no cambia el token.
       try {
-        const previous = JSON.parse(localStorage.getItem('execon_usuario') || 'null');
+        const previous = JSON.parse(sessionStorage.getItem('execon_usuario') || 'null');
         if (Number(previous?.id) === Number(data.data.id)) {
-          localStorage.setItem('execon_usuario', JSON.stringify({ ...previous, ...data.data }));
+          sessionStorage.setItem('execon_usuario', JSON.stringify({ ...previous, ...data.data }));
         }
       } catch { /* El perfil de PostgreSQL ya se guardó. */ }
       setMessage({ severity: 'success', text: text('Perfil guardado en PostgreSQL.', 'Profile saved to PostgreSQL.') });

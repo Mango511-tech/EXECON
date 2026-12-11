@@ -172,7 +172,7 @@ function clean(data) {
 
 export function PreferencesProvider({ children }) {
   const location = useLocation();
-  const token = localStorage.getItem('execon_token');
+  const token = sessionStorage.getItem('execon_token');
   const [record, setRecord] = useState({ token: null, data: DEFAULT_PREFERENCES });
   const [loadState, setLoadState] = useState({ token: null, loading: false, error: '' });
   const [revision, setRevision] = useState(0);
@@ -253,18 +253,18 @@ export function PreferencesProvider({ children }) {
     if (!token) throw new Error('Se requiere una sesión para guardar preferencias.');
     const payload = clean(next);
     const previous = preferences;
-    if (localStorage.getItem('execon_token') === token) {
+    if (sessionStorage.getItem('execon_token') === token) {
       setRecord({ token, data: payload });
     }
     try {
       const { data } = await api.patch('/auth/preferencias', payload);
       if (!data?.data) throw new Error('El servidor no devolvió las preferencias guardadas.');
-      if (localStorage.getItem('execon_token') === token) {
+      if (sessionStorage.getItem('execon_token') === token) {
         setRecord({ token, data: clean(data.data) });
       }
       return data;
     } catch (error) {
-      if (localStorage.getItem('execon_token') === token) {
+      if (sessionStorage.getItem('execon_token') === token) {
         setRecord({ token, data: previous });
       }
       throw error;

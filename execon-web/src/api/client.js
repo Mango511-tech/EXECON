@@ -12,7 +12,7 @@ const api = axios.create({
 api.interceptors.request.use(async (config) => {
   // Con la sesión vencida la petición espera a que el usuario vuelva a entrar
   if (sesionVencida() && !/\/auth\/login/.test(config.url || '')) await esperarReingreso();
-  const token = localStorage.getItem('execon_token');
+  const token = sessionStorage.getItem('execon_token');
 
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -25,7 +25,7 @@ api.interceptors.request.use(async (config) => {
 api.interceptors.response.use(undefined, async (error) => {
   const config = error.config;
   const url = config?.url || '';
-  if (error.response?.status === 401 && config && !config._reintento && !/\/auth\/(login|renovar)/.test(url) && localStorage.getItem('execon_token')) {
+  if (error.response?.status === 401 && config && !config._reintento && !/\/auth\/(login|renovar)/.test(url) && sessionStorage.getItem('execon_token')) {
     const token = await esperarReingreso();
     config._reintento = true;
     config.headers.Authorization = `Bearer ${token}`;

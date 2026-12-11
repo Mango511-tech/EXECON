@@ -104,7 +104,7 @@ function DistributorSidebar() {
 
   try {
     usuario = JSON.parse(
-      localStorage.getItem('execon_usuario') || 'null',
+      sessionStorage.getItem('execon_usuario') || 'null',
     );
   } catch {
     usuario = null;
@@ -134,8 +134,8 @@ function DistributorSidebar() {
   const logout = () => {
     closeAccountMenu();
 
-    localStorage.removeItem('execon_token');
-    localStorage.removeItem('execon_usuario');
+    sessionStorage.removeItem('execon_token');
+    sessionStorage.removeItem('execon_usuario');
 
     navigate('/login', { replace: true });
   };

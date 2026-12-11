@@ -36,7 +36,7 @@ export function normalizarEstatus(status) {
 
 export function usuarioEsDistribuidor() {
   try {
-    return safeText(JSON.parse(localStorage.getItem('execon_usuario') || 'null')?.rol).toLowerCase().startsWith('distribuidor');
+    return safeText(JSON.parse(sessionStorage.getItem('execon_usuario') || 'null')?.rol).toLowerCase().startsWith('distribuidor');
   } catch {
     return false;
   }

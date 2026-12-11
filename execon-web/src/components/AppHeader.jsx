@@ -26,7 +26,7 @@ function AppHeader({ title, subtitle }) {
   */
   const obtenerUsuario = () => {
     try {
-      const usuarioGuardado = localStorage.getItem('execon_usuario');
+      const usuarioGuardado = sessionStorage.getItem('execon_usuario');
 
       if (!usuarioGuardado) {
         return {
@@ -50,13 +50,13 @@ function AppHeader({ title, subtitle }) {
     /*
       Borra la sesión real que se guarda al iniciar sesión.
     */
-    localStorage.removeItem('execon_token');
-    localStorage.removeItem('execon_usuario');
+    sessionStorage.removeItem('execon_token');
+    sessionStorage.removeItem('execon_usuario');
 
     /*
       Limpia también la sesión de pruebas anterior, por si existe.
     */
-    localStorage.removeItem('execon_usuario_demo');
+    sessionStorage.removeItem('execon_usuario_demo');
 
     /*
       replace: true evita que el usuario regrese al dashboard

@@ -82,9 +82,9 @@ function AppSidebar() {
   };
 
   const cerrarSesion = () => {
-    localStorage.removeItem('execon_token');
-    localStorage.removeItem('execon_usuario');
-    localStorage.removeItem('execon_usuario_demo');
+    sessionStorage.removeItem('execon_token');
+    sessionStorage.removeItem('execon_usuario');
+    sessionStorage.removeItem('execon_usuario_demo');
 
     closeUserMenu();
 

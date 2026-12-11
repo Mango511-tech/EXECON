@@ -59,16 +59,11 @@ export default function LoginPage() {
         throw new Error('Respuesta inválida del servidor: falta token.');
       }
 
-      localStorage.setItem('execon_token', token);
-      localStorage.setItem('execon_usuario', JSON.stringify(usuario || {}));
+      sessionStorage.setItem('execon_token', token);
+      sessionStorage.setItem('execon_usuario', JSON.stringify(usuario || {}));
 
-      // Redirección según rol
-      const rol = (usuario?.rol || usuario?.role || '').toUpperCase();
-      if (rol.includes('DISTRIBUIDOR')) {
-        navigate('/distribucion-onsite');
-      } else {
-        navigate('/dashboard');
-      }
+      // "/" lleva a la vista general según el rol (RedireccionInicial en App.jsx)
+      navigate('/', { replace: true });
     } catch (err) {
       setError(
         err.response?.data?.message ||

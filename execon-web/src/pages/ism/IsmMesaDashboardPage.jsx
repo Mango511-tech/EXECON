@@ -89,7 +89,7 @@ function estatusVisible({ estatus, entradaMs }, plan) {
 
 function getUsuarioId() {
   try {
-    return JSON.parse(localStorage.getItem('execon_usuario') || 'null')?.id;
+    return JSON.parse(sessionStorage.getItem('execon_usuario') || 'null')?.id;
   } catch {
     return null;
   }

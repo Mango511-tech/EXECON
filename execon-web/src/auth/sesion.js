@@ -7,6 +7,8 @@
   - Cualquier 401 de la API también abre el pop-up. Las peticiones quedan en
     espera y se reintentan con el token nuevo al volver a entrar, así no se pierde
     lo que estaba en pantalla.
+  - La sesión vive en sessionStorage (solo en esta pestaña) y se descarta al abrir
+    el link: siempre se entra por /login. Solo un refresco (F5) la conserva.
 */
 export const MIN_INACTIVIDAD = 15;
 const RENOVAR_CADA_MS = 5 * 60 * 1000;
@@ -19,10 +21,13 @@ const oyentes = new Set();
 let ultimaActividadLocal = Date.now();
 let renovando = false;
 
-export const leerToken = () => localStorage.getItem('execon_token');
+// Avisa a las demás pestañas cuando se vuelve a entrar desde el pop-up
+const canal = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('execon_sesion');
+
+export const leerToken = () => sessionStorage.getItem('execon_token');
 export function leerUsuario() {
   try {
-    return JSON.parse(localStorage.getItem('execon_usuario') || 'null');
+    return JSON.parse(sessionStorage.getItem('execon_usuario') || 'null');
   } catch {
     return null;
   }
@@ -64,20 +69,21 @@ export function esperarReingreso() {
 }
 
 // Llamado por el pop-up al volver a entrar con la misma cuenta
-export function sesionRenovada(token) {
-  localStorage.setItem('execon_token', token);
+export function sesionRenovada(token, avisarPestanas = true) {
+  sessionStorage.setItem('execon_token', token);
   marcarActividad(true);
   vencida = false;
   const pendiente = espera;
   espera = null;
   pendiente?.resolver(token);
   avisar();
+  if (avisarPestanas) canal?.postMessage({ token, usuarioId: leerUsuario()?.id });
 }
 
 export function cerrarSesion() {
-  localStorage.removeItem('execon_token');
-  localStorage.removeItem('execon_usuario');
-  localStorage.removeItem('execon_usuario_demo');
+  sessionStorage.removeItem('execon_token');
+  sessionStorage.removeItem('execon_usuario');
+  sessionStorage.removeItem('execon_usuario_demo');
   localStorage.removeItem(CLAVE_ACTIVIDAD);
   window.location.replace('/login');
 }
@@ -106,7 +112,7 @@ async function renovarSiToca() {
     });
     if (res.ok) {
       const nuevo = (await res.json())?.token;
-      if (nuevo && leerToken() === token) localStorage.setItem('execon_token', nuevo);
+      if (nuevo && leerToken() === token) sessionStorage.setItem('execon_token', nuevo);
     }
   } catch {
     // sin red: se intenta en la siguiente actividad
@@ -118,10 +124,24 @@ async function renovarSiToca() {
 const esApi = (url) => String(url || '').startsWith(BASE);
 const esLogin = (url) => /\/auth\/(login|renovar)(\?|$)/.test(String(url || ''));
 
+// Sesión guardada en localStorage por versiones anteriores de la app
+function borrarSesionAnterior() {
+  ['execon_token', 'execon_usuario', 'execon_usuario_demo', 'token'].forEach((k) => localStorage.removeItem(k));
+}
+
+// Abrir el link (pestaña nueva, duplicada, restaurada o escribiendo la dirección)
+// empieza sin sesión; solo se conserva si la página se refrescó.
+function descartarSesionAlAbrir() {
+  borrarSesionAnterior();
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload') return;
+  ['execon_token', 'execon_usuario', 'execon_usuario_demo'].forEach((k) => sessionStorage.removeItem(k));
+}
+
 let instalado = false;
 export function instalarSesion() {
   if (instalado || typeof window === 'undefined') return;
   instalado = true;
+  descartarSesionAlAbrir();
   marcarActividad(true);
 
   const alActuar = () => {
@@ -138,10 +158,16 @@ export function instalarSesion() {
   }, 15000);
 
   // Si en otra pestaña se volvió a entrar con la misma cuenta, esta también continúa
-  window.addEventListener('storage', (e) => {
-    if (e.key === 'execon_token' && e.newValue && vencida && Date.now() - emitidoEn(e.newValue) < 60000) {
-      sesionRenovada(e.newValue);
+  canal?.addEventListener('message', ({ data }) => {
+    const usuarioId = leerUsuario()?.id;
+    if (vencida && data?.token && usuarioId && data.usuarioId === usuarioId && Date.now() - emitidoEn(data.token) < 60000) {
+      sesionRenovada(data.token, false);
     }
+  });
+
+  // La actividad en otra pestaña cuenta para esta, así que también renueva su token
+  window.addEventListener('storage', (e) => {
+    if (e.key === CLAVE_ACTIVIDAD && e.newValue) renovarSiToca();
   });
 
   // fetch directo (eventos en vivo y servicios que no usan axios): 401 -> pop-up y reintento

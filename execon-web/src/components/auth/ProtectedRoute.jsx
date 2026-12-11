@@ -1,22 +1,19 @@
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet } from 'react-router-dom';
 
 function ProtectedRoute() {
-  const location = useLocation();
-
-  const token = localStorage.getItem('execon_token');
+  const token = sessionStorage.getItem('execon_token');
 
   /*
     Si NO hay token:
     - no renderiza las páginas privadas
     - envía al usuario a /login
-    - guarda la página que intentaba visitar
+    - no guarda la página que intentaba visitar: tras el login va a su vista general
   */
   if (!token) {
     return (
       <Navigate
         to="/login"
         replace
-        state={{ from: location }}
       />
     );
   }

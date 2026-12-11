@@ -2,7 +2,6 @@ import {
   Navigate,
   Route,
   Routes,
-  useLocation,
 } from 'react-router-dom';
 
 import CentroOperacionesPage from './pages/supervisor/CentroOperacionesPage';
@@ -26,11 +25,11 @@ const ROLES_DISTRIBUIDOR = ['distribuidor', 'distribuidoronsite', 'distribuidor_
 const ROLES_ISM = ['ism/mesa', 'ism_mesa', 'ingeniero', 'ism'];
 
 function obtenerSesion() {
-  const token = localStorage.getItem('execon_token');
+  const token = sessionStorage.getItem('execon_token');
 
   try {
     const usuario = JSON.parse(
-      localStorage.getItem('execon_usuario') || 'null',
+      sessionStorage.getItem('execon_usuario') || 'null',
     );
 
     return {
@@ -64,7 +63,6 @@ function obtenerRutaInicial(rol) {
 }
 
 function RutaProtegida({ children, rolesPermitidos }) {
-  const location = useLocation();
   const { token, usuario, rol } = obtenerSesion();
 
   if (!token || !usuario || !rol) {
@@ -72,7 +70,6 @@ function RutaProtegida({ children, rolesPermitidos }) {
       <Navigate
         to="/login"
         replace
-        state={{ from: location }}
       />
     );
   }
@@ -140,8 +137,8 @@ function SinAccesoPage() {
   }
 
   const cerrarSesion = () => {
-    localStorage.removeItem('execon_token');
-    localStorage.removeItem('execon_usuario');
+    sessionStorage.removeItem('execon_token');
+    sessionStorage.removeItem('execon_usuario');
     window.location.replace('/login');
   };
 
