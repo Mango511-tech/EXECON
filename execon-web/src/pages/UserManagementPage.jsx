@@ -1,122 +1,63 @@
-import {
-  AddOutlined,
-  CloseOutlined,
-  DeleteOutlineOutlined,
-  EditOutlined,
-  EmailOutlined,
-  LaptopOutlined,
-  LocationOnOutlined,
-  NavigateBefore,
-  NavigateNext,
-  PersonOutlineOutlined,
-  PersonRemoveOutlined,
-  SearchOutlined,
-  StarOutlineOutlined,
-  TuneOutlined,
-} from '@mui/icons-material';
-
+// Gestión de usuarios (supervisor): cuentas, roles y quién está en jornada.
+import { AddOutlined, CloseOutlined, DownloadOutlined, EditOutlined, ErrorOutlineOutlined } from '@mui/icons-material';
 import {
   Alert,
-  Avatar,
   Box,
   Button,
-  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
   DialogTitle,
-  Divider,
-  FormControl,
   IconButton,
-  InputAdornment,
-  InputLabel,
   MenuItem,
-  Paper,
-  Select,
+  Snackbar,
   Stack,
-  Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
-  Tooltip,
   Typography,
 } from '@mui/material';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import DashboardLayout from '../layouts/DashboardLayout';
+import api from '../api/client';
+import { ESTATUS_ISM } from '../components/centro/incidentesUtil';
+import { AVATAR_COLORES, C, cardSx } from '../components/centro/tokens';
+import ThTabla from '../components/centro/ThTabla';
+import { AccionesVista, Avatar, Barras, Buscador, Kpi, Segmentos, Titulo } from '../components/centro/ui';
 import { usePreferences } from '../context/PreferencesContext';
+import useEnVivo from '../hooks/useEnVivo';
+import useTabla from '../hooks/useTabla';
+import DashboardLayout from '../layouts/DashboardLayout';
 import { REGLAS_CONTRASENA, errorContrasena } from '../services/contrasena';
 
-const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/+$/, '');
-
+/* ===================== Constantes ===================== */
 // Los valores deben coincidir EXACTAMENTE con ROLES_PERMITIDOS del backend.
 const ROLES = [
-  { value: 'admin', label: 'Administrador' },
-  { value: 'supervisor', label: 'Supervisor' },
-  { value: 'distribuidor', label: 'Distribuidor' },
-  { value: 'ISM/MESA', label: 'ISM/MESA' },
+  { value: 'admin', label: 'Administrador', color: C.navy, bg: '#E3EAF0' },
+  { value: 'supervisor', label: 'Supervisor', color: C.blue, bg: '#E8F1FB' },
+  { value: 'distribuidor', label: 'Distribuidor', color: C.greenText, bg: '#E7F7EF' },
+  { value: 'ISM/MESA', label: 'ISM/MESA', color: C.purple, bg: '#EFECFA' },
 ];
+const FILTROS = [
+  ['todos', 'Todos', () => true],
+  ['supervisores', 'Supervisores', (u) => ['admin', 'supervisor'].includes(u.rol)],
+  ['distribuidores', 'Distribuidores', (u) => u.rol === 'distribuidor'],
+  ['ism', 'ISM/MESA', (u) => u.rol === 'ISM/MESA'],
+  ['inactivos', 'Inactivos', (u) => !u.activo],
+];
+const ORDEN_ESTATUS = ['mesa', 'campo', 'proyecto', 'comida', 'sin_reportar', 'terminada', 'vacaciones'];
 
-const EMPTY_CREATE_FORM = {
-  nombre: '',
-  correo: '',
-  rol: '',
-  estatus: 'ACTIVO',
-  contrasena: '',
-};
+const thSx = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', whiteSpace: 'nowrap', textAlign: 'left', px: 1.25, py: 0.75, borderBottom: `1px solid ${C.border}`, bgcolor: C.soft, position: 'sticky', top: 0, zIndex: 1 };
+const tdSx = { px: 1.25, py: 0.75, borderBottom: `1px solid ${C.track}`, fontSize: '0.8rem', color: C.text, verticalAlign: 'middle', whiteSpace: 'nowrap' };
 
-/* ---------- Tokens del Sistema de Diseño ---------- */
-const T = {
-  border: '#E2E8F0',
-  text: '#0F172A',
-  text2: '#475569',
-  text3: '#94A3B8',
-  primary: '#003359',
-  head: '#F8FAFC',
-};
-
-const cardSx = {
-  bgcolor: '#FFFFFF',
-  borderRadius: 2.5,
-  border: `1px solid ${T.border}`,
-  boxShadow: '0 1px 2px rgba(15,23,42,.04), 0 4px 12px rgba(15,23,42,.04)',
-};
-
-const thSx = {
-  fontSize: '0.66rem',
-  fontWeight: 800,
-  letterSpacing: '.08em',
-  textTransform: 'uppercase',
-  color: T.text3,
-  py: 1.3,
-  bgcolor: T.head,
-  borderBottom: `1px solid ${T.border}`,
-};
-
-const iconBtnSx = {
-  border: `1px solid ${T.border}`,
-  borderRadius: 1.5,
-  color: T.text2,
-  '&:hover': { bgcolor: '#F1F5F9' },
-};
-
-/* ---------- Helpers de normalización ---------- */
+/* ===================== Utilidades ===================== */
+// Convierte variantes antiguas al valor canónico que acepta el backend.
 function normalizarRol(rol) {
   const valor = String(rol || '').trim().toLowerCase();
-  // Convierte variantes antiguas al valor canónico que acepta el backend.
   const equivalencias = {
-    admin: 'admin',
     administrador: 'admin',
-    supervisor: 'supervisor',
     supervisor_administrador: 'supervisor',
     'supervisor/administrador': 'supervisor',
-    distribuidor: 'distribuidor',
     distribuidor_onsite: 'distribuidor',
     'distribuidor/onsite': 'distribuidor',
     ingeniero: 'ISM/MESA',
@@ -128,1147 +69,385 @@ function normalizarRol(rol) {
   return equivalencias[valor] || valor;
 }
 
-function getRoleLabel(rol) {
-  const normalizado = normalizarRol(rol);
-  const encontrado = ROLES.find((item) => item.value === normalizado);
-  return encontrado?.label || rol || 'Sin rol';
+const rolDe = (rol) => ROLES.find((r) => r.value === rol) || { label: rol || 'Sin rol', color: C.muted, bg: C.track };
+const sinAcentos = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+const mensajeError = (err, porDefecto) => err?.response?.data?.message || porDefecto;
+
+const aUsuario = (u) => ({
+  id: u.id,
+  nombre: u.nombreCompleto || '',
+  correo: u.correo || '',
+  rol: normalizarRol(u.rol),
+  activo: u.estatus !== 'INACTIVO',
+  ultimoAcceso: u.ultimoAcceso || null,
+  creadoEn: u.creadoEn || null,
+});
+
+function fechaHora(valor, locale) {
+  const d = valor ? new Date(valor) : null;
+  if (!d || Number.isNaN(d.getTime())) return 'Sin registro';
+  return d.toLocaleString(locale, { timeZone: 'America/Monterrey', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function normalizarTexto(valor) {
-  return String(valor || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim()
-    .toLowerCase();
-}
+/* ===================== Piezas ===================== */
+const chipSx = { px: 1, py: 0.25, borderRadius: 999, fontSize: '0.7rem', fontWeight: 700 };
 
-function getInitials(name) {
-  return String(name || 'Usuario')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word.charAt(0))
-    .join('')
-    .toUpperCase();
-}
+const ChipRol = ({ rol }) => {
+  const r = rolDe(rol);
+  return <Box component="span" sx={{ ...chipSx, bgcolor: r.bg, color: r.color }}>{r.label}</Box>;
+};
 
-function toFrontendUser(user) {
-  return {
-    id: user.id,
-    nombre: user.nombreCompleto || user.nombre_completo || user.nombre || '',
-    correo: user.correo || user.email || '',
-    rol: normalizarRol(user.rol),
-    estatus:
-      String(user.estatus || '').toUpperCase() === 'INACTIVO' || user.activo === false
-        ? 'INACTIVO'
-        : 'ACTIVO',
-    ultimoAcceso: user.ultimoAcceso || user.ultimo_acceso || null,
-    fechaCreacion: user.creadoEn || user.creado_en || user.created_at || null,
-    creadoPor: user.creadoPor || 'Sistema',
-  };
-}
+const ChipCuenta = ({ activo }) => (
+  <Box component="span" sx={{ ...chipSx, bgcolor: activo ? '#E7F7EF' : C.track, color: activo ? C.greenText : C.muted }}>
+    {activo ? 'Activo' : 'Inactivo'}
+  </Box>
+);
 
-function formatDateTime(value, locale = 'es-MX') {
-  if (!value) return 'Sin registro';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Sin registro';
-  return date.toLocaleString(locale, {
-    timeZone: 'America/Monterrey',
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-async function apiRequest(endpoint, options = {}) {
-  const token = sessionStorage.getItem('execon_token');
-  const response = await fetch(`${API_URL}${endpoint}`, {
-    ...options,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
-  });
-
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const error = new Error(
-      data.message ||
-        (response.status === 401
-          ? 'Tu sesión no es válida. Inicia sesión nuevamente.'
-          : 'No fue posible completar la operación.')
-    );
-    error.status = response.status;
-    throw error;
-  }
-  return data;
-}
-
-/* ---------- Badge de rol corporativo ---------- */
-function RolBadge({ rol }) {
-  const norm = normalizarRol(rol);
-  let color = '#6D5BD0';
-  let Icon = LaptopOutlined;
-  let label = 'ISM/MESA';
-
-  if (norm === 'admin') {
-    color = '#0A2540';
-    Icon = StarOutlineOutlined;
-    label = 'Administrador';
-  } else if (norm === 'supervisor') {
-    color = '#155E9C';
-    Icon = StarOutlineOutlined;
-    label = 'Supervisor';
-  } else if (norm === 'distribuidor') {
-    color = '#0E9F6E';
-    Icon = LocationOnOutlined;
-    label = 'Distribuidor';
-  }
-
+function EstatusAhora({ estatus }) {
+  const s = ESTATUS_ISM[estatus];
+  if (!s) return <Box component="span" sx={{ color: C.faint }}>—</Box>;
   return (
-    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.8, color, fontWeight: 700, fontSize: '0.8rem' }}>
-      <Icon sx={{ fontSize: 16 }} />
-      <span>{label}</span>
+    <Stack direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
+      <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: s.color }} />
+      <Typography sx={{ fontSize: '0.78rem', color: C.secondary }}>{s.label}</Typography>
+    </Stack>
+  );
+}
+
+// Dona en SVG, sin librerías de gráficas
+function UsuariosPorRol({ usuarios }) {
+  const filas = ROLES.map((r) => ({ ...r, n: usuarios.filter((u) => u.rol === r.value).length })).filter((r) => r.n > 0);
+  const total = usuarios.length;
+  const radio = 38;
+  const circ = 2 * Math.PI * radio;
+  const arcos = filas.map((r, i) => ({
+    ...r,
+    largo: (r.n / total) * circ,
+    previo: (filas.slice(0, i).reduce((s, x) => s + x.n, 0) / total) * circ,
+  }));
+  return (
+    <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
+      <Titulo>Usuarios por rol</Titulo>
+      <Stack direction="row" spacing={2} sx={{ alignItems: 'center', mt: 1 }}>
+        <Box sx={{ position: 'relative', width: 96, height: 96, flexShrink: 0 }}>
+          <svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true">
+            <circle cx="48" cy="48" r={radio} fill="none" stroke={C.track} strokeWidth="10" />
+            {arcos.map((a) => (
+              <circle key={a.value} cx="48" cy="48" r={radio} fill="none" stroke={a.color} strokeWidth="10"
+                strokeDasharray={`${a.largo} ${circ - a.largo}`} strokeDashoffset={-a.previo} transform="rotate(-90 48 48)" />
+            ))}
+          </svg>
+          <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeContent: 'center', textAlign: 'center' }}>
+            <Typography sx={{ fontSize: '1.25rem', fontWeight: 800, color: C.text, lineHeight: 1 }}>{total}</Typography>
+            <Typography sx={{ fontSize: '0.62rem', color: C.muted }}>usuarios</Typography>
+          </Box>
+        </Box>
+        <Stack spacing={0.7} sx={{ minWidth: 0, flex: 1 }}>
+          {filas.map((r) => (
+            <Stack key={r.value} direction="row" spacing={0.8} sx={{ alignItems: 'center' }}>
+              <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: r.color, flexShrink: 0 }} />
+              <Typography noWrap sx={{ fontSize: '0.74rem', color: C.secondary, flex: 1 }}>{r.label}</Typography>
+              <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: C.text }}>{r.n}</Typography>
+            </Stack>
+          ))}
+        </Stack>
+      </Stack>
     </Box>
   );
 }
 
-/* ---------- Tarjeta KPI con animación y soporte para Imagen o Ícono ---------- */
-function KpiCard({ label, value, sub, bg, color, imgSrc, Icon }) {
+function IsmAhora({ estatus }) {
+  const valores = estatus ? Object.values(estatus) : [];
+  const filas = ORDEN_ESTATUS.map((k) => [ESTATUS_ISM[k].label, valores.filter((v) => v === k).length, ESTATUS_ISM[k].color]);
   return (
-    <Paper
-      elevation={0}
-      sx={{
-        ...cardSx,
-        p: 2.2,
-        transition: 'transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease',
-        cursor: 'default',
-        '&:hover': {
-          transform: 'translateY(-4px) scale(1.01)',
-          boxShadow: '0 12px 24px -8px rgba(10,37,64,0.12), 0 4px 12px rgba(15,23,42,0.06)',
-          borderColor: '#CBD5E1',
-        },
-      }}
-    >
-      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-        <Typography
-          sx={{ fontSize: '0.66rem', fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: T.text3 }}
-        >
-          {label}
-        </Typography>
-        <Box
-          sx={{
-            width: 36,
-            height: 36,
-            borderRadius: 2,
-            bgcolor: bg,
-            color,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            overflow: 'hidden',
-          }}
-        >
-          {imgSrc ? (
-            <Box
-              component="img"
-              src={imgSrc}
-              alt={label}
-              sx={{
-                width: 60,
-                height: 60,
-                objectFit: 'contain',
-                display: 'block',
-              }}
-            />
-          ) : Icon ? (
-            <Icon sx={{ fontSize: 20 }} />
-          ) : null}
-        </Box>
+    <Box sx={{ ...cardSx, px: 2, py: 1.5, flex: { lg: 1 }, minHeight: 0, overflow: 'auto' }}>
+      <Titulo>ISM/MESA ahora</Titulo>
+      <Box sx={{ mt: 1.25 }}>
+        {estatus
+          ? <Barras filas={filas} anchoTexto={108} />
+          : <Typography sx={{ fontSize: '0.78rem', color: C.muted }}>Sin datos de jornada por ahora.</Typography>}
       </Box>
-      <Typography sx={{ fontSize: '1.85rem', fontWeight: 800, color: T.text, lineHeight: 1 }}>
-        {value}
-      </Typography>
-      <Typography sx={{ fontSize: '0.74rem', color: T.text3, mt: 0.8 }}>{sub}</Typography>
-    </Paper>
+    </Box>
   );
 }
 
-/* ---------- Componente Principal ---------- */
-export default function UserManagementPage() {
-  const preferences = usePreferences();
-  const configuredRows = Number(preferences?.registrosPorPagina);
-  const rowsPerPage = [8, 10, 20, 50].includes(configuredRows) ? configuredRows : 8;
-  const locale = preferences?.idioma || 'es-MX';
+const ReglasContrasena = () => (
+  <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
+    <Titulo>Reglas de contraseña</Titulo>
+    <Box component="ul" sx={{ m: 0, mt: 0.75, pl: 2.25, fontSize: '0.76rem', color: C.secondary, lineHeight: 1.7 }}>
+      <li>8 caracteres o más</li>
+      <li>Una mayúscula y una minúscula</li>
+      <li>Un número</li>
+    </Box>
+  </Box>
+);
 
-  const [users, setUsers] = useState([]);
-  const [createForm, setCreateForm] = useState({ ...EMPTY_CREATE_FORM });
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState('TODOS');
-  const [page, setPage] = useState(0);
+/* ===================== Alta y edición ===================== */
+function FormularioUsuario({ usuario, locale, onClose, onGuardado, onEliminar }) {
+  const [form, setForm] = useState({
+    nombre: usuario?.nombre || '', correo: usuario?.correo || '', rol: usuario?.rol || 'ISM/MESA', activo: usuario?.activo ?? true, contrasena: '',
+  });
+  const [error, setError] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const cambiar = (campo) => (e) => { setForm((f) => ({ ...f, [campo]: e.target.value })); setError(''); };
 
-  const [selectedUser, setSelectedUser] = useState(null);
-  const [editingUser, setEditingUser] = useState(null);
-  const [userToDelete, setUserToDelete] = useState(null);
+  const guardar = async (e) => {
+    e.preventDefault();
+    const nombre = form.nombre.trim().replace(/\s+/g, ' ');
+    const correo = form.correo.trim().toLowerCase();
+    if (!nombre || !correo || (!usuario && !form.contrasena)) {
+      setError(usuario ? 'Completa nombre y correo.' : 'Completa nombre, correo y contraseña.');
+      return;
+    }
+    const regla = form.contrasena ? errorContrasena(form.contrasena) : null;
+    if (regla) { setError(regla); return; }
 
-  const [message, setMessage] = useState(null);
-  const [loadError, setLoadError] = useState('');
-  const [loadingUsers, setLoadingUsers] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  const writeLock = useRef(false);
-  const loadSequence = useRef(0);
-
-  const loadUsers = useCallback(async () => {
-    const sequence = ++loadSequence.current;
-    setLoadingUsers(true);
-    setLoadError('');
-
+    setGuardando(true);
+    const cuerpo = { nombreCompleto: nombre, correo, rol: form.rol, ...(form.contrasena && { contrasena: form.contrasena }) };
+    let id = usuario?.id;
     try {
-      const result = await apiRequest('/usuarios');
-      const list = Array.isArray(result) ? result : result.data;
-      if (!Array.isArray(list)) {
-        throw new Error('La API devolvió una lista de usuarios inesperada.');
-      }
-      if (sequence !== loadSequence.current) return;
-      setUsers(list.map(toFrontendUser));
-    } catch (error) {
-      if (sequence !== loadSequence.current) return;
-      setUsers([]);
-      setSelectedUser(null);
-      setEditingUser(null);
-      setLoadError(error.message || 'No fue posible cargar los usuarios.');
-    } finally {
-      if (sequence === loadSequence.current) {
-        setLoadingUsers(false);
+      const res = usuario ? await api.put(`/usuarios/${id}`, cuerpo) : await api.post('/usuarios', cuerpo);
+      id = id || res.data.data.id;
+    } catch (err) {
+      setGuardando(false);
+      setError(mensajeError(err, 'No fue posible guardar el usuario.'));
+      return;
+    }
+    // El estado de la cuenta se guarda aparte; una cuenta nueva nace activa
+    if (form.activo !== (usuario?.activo ?? true)) {
+      try {
+        await api.patch(`/usuarios/${id}/estatus`, { activo: form.activo });
+      } catch {
+        onGuardado({ severity: 'warning', text: 'Los datos se guardaron, pero no fue posible cambiar el estado de la cuenta.' });
+        return;
       }
     }
+    onGuardado({ severity: 'success', text: usuario ? 'Cambios guardados.' : 'Usuario creado.' });
+  };
+
+  const campo = { fullWidth: true, size: 'small', disabled: guardando };
+  return (
+    <Dialog open onClose={guardando ? undefined : onClose} maxWidth="xs" fullWidth slotProps={{ paper: { sx: { borderRadius: 2.5 } } }}>
+      <form onSubmit={guardar} autoComplete="off" noValidate>
+        <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: '1rem' }}>
+          {usuario ? 'Editar usuario' : 'Nuevo usuario'}
+          <IconButton size="small" onClick={onClose} disabled={guardando} aria-label="Cerrar"><CloseOutlined fontSize="small" /></IconButton>
+        </DialogTitle>
+        <DialogContent dividers sx={{ borderColor: C.border, display: 'flex', flexDirection: 'column', gap: 1.75 }}>
+          {error && <Alert severity="error" sx={{ fontSize: '0.78rem' }}>{error}</Alert>}
+          <TextField {...campo} autoFocus label="Nombre completo *" value={form.nombre} onChange={cambiar('nombre')} />
+          <TextField {...campo} type="email" label="Correo *" value={form.correo} onChange={cambiar('correo')} />
+          <TextField {...campo} select label="Rol *" value={form.rol} onChange={cambiar('rol')}>
+            {ROLES.map((r) => <MenuItem key={r.value} value={r.value} sx={{ fontSize: '0.84rem' }}>{r.label}</MenuItem>)}
+          </TextField>
+          <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+            <Typography sx={{ fontSize: '0.82rem', fontWeight: 600, color: C.text }}>Cuenta</Typography>
+            <Segmentos opciones={[[true, 'Activa'], [false, 'Inactiva']]} valor={form.activo} onChange={(activo) => setForm((f) => ({ ...f, activo }))} />
+          </Stack>
+          <TextField
+            {...campo} type="password" label={usuario ? 'Nueva contraseña (opcional)' : 'Contraseña *'} value={form.contrasena} onChange={cambiar('contrasena')}
+            helperText={REGLAS_CONTRASENA.es} slotProps={{ htmlInput: { autoComplete: 'new-password' } }}
+          />
+          {usuario && (
+            <Typography sx={{ fontSize: '0.7rem', color: C.muted }}>
+              Último acceso: {fechaHora(usuario.ultimoAcceso, locale)} · Alta: {fechaHora(usuario.creadoEn, locale)}
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          {usuario && <Button color="error" disabled={guardando} onClick={() => onEliminar(usuario)} sx={{ mr: 'auto', textTransform: 'none', fontWeight: 700 }}>Eliminar</Button>}
+          <Button onClick={onClose} disabled={guardando} sx={{ textTransform: 'none', color: C.muted, fontWeight: 700 }}>Cancelar</Button>
+          <Button type="submit" variant="contained" disableElevation disabled={guardando} sx={{ textTransform: 'none', fontWeight: 700, bgcolor: C.navy, borderRadius: 2, px: 3 }}>
+            {guardando ? <CircularProgress size={18} color="inherit" /> : 'Guardar'}
+          </Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}
+
+function ConfirmarEliminar({ usuario, onClose, onEliminado }) {
+  const [eliminando, setEliminando] = useState(false);
+  const [error, setError] = useState('');
+  const eliminar = async () => {
+    setEliminando(true);
+    try {
+      await api.delete(`/usuarios/${usuario.id}`);
+      onEliminado({ severity: 'success', text: `${usuario.nombre} se eliminó.` });
+    } catch (err) {
+      setEliminando(false);
+      setError(mensajeError(err, 'No fue posible eliminar al usuario.'));
+    }
+  };
+  return (
+    <Dialog open onClose={eliminando ? undefined : onClose} maxWidth="xs" fullWidth slotProps={{ paper: { sx: { borderRadius: 2.5 } } }}>
+      <DialogTitle sx={{ fontWeight: 800, color: C.red, fontSize: '1rem' }}>¿Eliminar usuario?</DialogTitle>
+      <DialogContent>
+        {error && <Alert severity="error" sx={{ mb: 1.5, fontSize: '0.78rem' }}>{error}</Alert>}
+        <DialogContentText sx={{ fontSize: '0.86rem' }}>
+          Se eliminará definitivamente la cuenta de <strong>{usuario.nombre}</strong> ({usuario.correo}). No se puede deshacer.
+          Si solo quieres quitarle el acceso, ponla como Inactiva.
+        </DialogContentText>
+      </DialogContent>
+      <DialogActions sx={{ p: 2 }}>
+        <Button onClick={onClose} disabled={eliminando} sx={{ textTransform: 'none', color: C.muted, fontWeight: 700 }}>Cancelar</Button>
+        <Button onClick={eliminar} variant="contained" disableElevation color="error" disabled={eliminando} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: 2 }}>
+          {eliminando ? 'Eliminando…' : 'Sí, eliminar'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/* ===================== Página ===================== */
+export default function UserManagementPage() {
+  const { preferences } = usePreferences();
+  const locale = preferences?.idioma === 'en-US' ? 'en-US' : 'es-MX';
+  const [usuarios, setUsuarios] = useState(null);
+  const [estatus, setEstatus] = useState(null); // { idIsm: estatus de jornada } · null = sin datos
+  const [error, setError] = useState('');
+  const [filtro, setFiltro] = useState('todos');
+  const [busqueda, setBusqueda] = useState('');
+  const [formulario, setFormulario] = useState(null); // { usuario } · null = cerrado
+  const [porEliminar, setPorEliminar] = useState(null);
+  const [mensaje, setMensaje] = useState(null);
+
+  const cargar = useCallback(() => {
+    api.get('/usuarios').then(
+      (res) => { setUsuarios((res.data?.data || []).map(aUsuario)); setError(''); },
+      (err) => setError(mensajeError(err, 'No fue posible cargar los usuarios.')),
+    );
+    // Mismo estatus que la Vista general
+    api.get('/centro/hoy').then(
+      (res) => setEstatus(Object.fromEntries((res.data?.data?.ingenieros || []).map((i) => [i.id, i.estatus]))),
+      () => setEstatus(null),
+    );
   }, []);
 
-  useEffect(() => {
-    loadUsers();
-    return () => {
-      loadSequence.current += 1;
-    };
-  }, [loadUsers]);
+  useEffect(() => { cargar(); }, [cargar]);
+  useEnVivo(cargar, ['usuarios', 'jornada', 'planeacion']);
 
-  useEffect(() => {
-    setPage(0);
-  }, [search, roleFilter, rowsPerPage]);
+  const lista = useMemo(() => usuarios || [], [usuarios]);
+  const conteo = useMemo(() => Object.fromEntries(FILTROS.map(([k, , fn]) => [k, lista.filter(fn).length])), [lista]);
+  const activos = useMemo(() => Object.fromEntries(FILTROS.map(([k, , fn]) => [k, lista.filter((u) => u.activo && fn(u)).length])), [lista]);
+  const visibles = useMemo(() => {
+    const fn = FILTROS.find(([k]) => k === filtro)[2];
+    const q = sinAcentos(busqueda);
+    return lista.filter((u) => fn(u) && (!q || sinAcentos(`${u.nombre} ${u.correo}`).includes(q)));
+  }, [lista, filtro, busqueda]);
+  const columnas = useMemo(() => [
+    { clave: 'nombre', titulo: 'Usuario', valor: (u) => u.nombre },
+    { clave: 'correo', titulo: 'Correo', valor: (u) => u.correo },
+    { clave: 'rol', titulo: 'Rol', valor: (u) => rolDe(u.rol).label },
+    { clave: 'cuenta', titulo: 'Cuenta', valor: (u) => (u.activo ? 'Activo' : 'Inactivo') },
+    { clave: 'ahora', titulo: 'Estatus ahora', valor: (u) => ESTATUS_ISM[estatus?.[u.id]]?.label },
+    { clave: 'acciones', titulo: '' },
+  ], [estatus]);
+  const tabla = useTabla(visibles, columnas);
 
-  const filteredUsers = useMemo(() => {
-    const normalizedSearch = normalizarTexto(search);
-    return users.filter((user) => {
-      const searchable = normalizarTexto([user.nombre, user.correo, getRoleLabel(user.rol)].join(' '));
-      const matchesSearch = !normalizedSearch || searchable.includes(normalizedSearch);
-      const rol = normalizarRol(user.rol);
-      const matchesRole = roleFilter === 'TODOS' || rol === normalizarRol(roleFilter);
-      return matchesSearch && matchesRole;
-    });
-  }, [users, search, roleFilter]);
+  const textoInactivos = (k) => {
+    const n = conteo[k] - activos[k];
+    return `${n} ${n === 1 ? 'inactivo' : 'inactivos'}`;
+  };
 
-  const lastPage = Math.max(0, Math.ceil(filteredUsers.length / rowsPerPage) - 1);
-  const effectivePage = Math.min(page, lastPage);
-  const visibleUsers = filteredUsers.slice(effectivePage * rowsPerPage, (effectivePage + 1) * rowsPerPage);
+  const exportar = async () => {
+    const { descargarExcel } = await import('../utils/excel');
+    descargarExcel(
+      'usuarios.xlsx', 'Usuarios',
+      ['Usuario', 'Correo', 'Rol', 'Cuenta', 'Estatus ahora', 'Último acceso'],
+      tabla.visibles.map((u) => [u.nombre, u.correo, rolDe(u.rol).label, u.activo ? 'Activo' : 'Inactivo', ESTATUS_ISM[estatus?.[u.id]]?.label || '', fechaHora(u.ultimoAcceso, locale)]),
+    );
+  };
 
-  const totals = useMemo(() => {
-    return {
-      supervisores: users.filter(
-        (u) => ['admin', 'supervisor'].includes(normalizarRol(u.rol)) && u.estatus === 'ACTIVO'
-      ).length,
-      distribuidores: users.filter((u) => normalizarRol(u.rol) === 'distribuidor' && u.estatus === 'ACTIVO').length,
-      ismMesa: users.filter((u) => normalizarRol(u.rol) === 'ISM/MESA' && u.estatus === 'ACTIVO').length,
-      inactivos: users.filter((u) => u.estatus === 'INACTIVO').length,
-    };
-  }, [users]);
-
-  const busy = saving || loadingUsers;
-
-  function beginWrite() {
-    if (writeLock.current || loadingUsers) return false;
-    writeLock.current = true;
-    setSaving(true);
-    setMessage(null);
-    return true;
-  }
-
-  function endWrite() {
-    writeLock.current = false;
-    setSaving(false);
-  }
-
-  function putUser(updatedUser) {
-    setUsers((currentUsers) => {
-      const exists = currentUsers.some((u) => u.id === updatedUser.id);
-      return exists
-        ? currentUsers.map((u) => (u.id === updatedUser.id ? updatedUser : u))
-        : [updatedUser, ...currentUsers];
-    });
-  }
-
-  function selectUser(user) {
-    if (saving) return;
-    setSelectedUser(user);
-    setEditingUser({ ...user });
-  }
-
-  function closeDetail() {
-    if (saving) return;
-    setSelectedUser(null);
-    setEditingUser(null);
-  }
-
-  function handleCreateField(field, value) {
-    setCreateForm((current) => ({ ...current, [field]: value }));
-  }
-
-  function handleEditField(field, value) {
-    setEditingUser((current) => (current ? { ...current, [field]: value } : current));
-  }
-
-  async function handleCreateUser(e) {
-    e.preventDefault();
-    const nombre = createForm.nombre.trim();
-    const correo = createForm.correo.trim().toLowerCase();
-
-    if (!nombre || !correo || !createForm.rol || !createForm.contrasena) {
-      setMessage({ severity: 'error', text: 'Completa nombre, correo, rol y contraseña inicial.' });
-      return;
-    }
-
-    const reglaContrasena = errorContrasena(createForm.contrasena);
-    if (reglaContrasena) {
-      setMessage({ severity: 'error', text: reglaContrasena });
-      return;
-    }
-
-    if (!beginWrite()) return;
-    let createdUser = null;
-
-    try {
-      const result = await apiRequest('/usuarios', {
-        method: 'POST',
-        body: JSON.stringify({
-          nombreCompleto: nombre,
-          correo,
-          contrasena: createForm.contrasena,
-          rol: normalizarRol(createForm.rol),
-        }),
-      });
-
-      createdUser = toFrontendUser(result.data || result);
-      putUser(createdUser);
-      setSelectedUser(createdUser);
-      setEditingUser({ ...createdUser });
-      setCreateForm({ ...EMPTY_CREATE_FORM });
-
-      if (createForm.estatus === 'INACTIVO') {
-        const statusResult = await apiRequest(`/usuarios/${createdUser.id}/estatus`, {
-          method: 'PATCH',
-          body: JSON.stringify({ activo: false }),
-        });
-        createdUser = toFrontendUser(statusResult.data || statusResult);
-        putUser(createdUser);
-        setSelectedUser(createdUser);
-        setEditingUser({ ...createdUser });
-      }
-
-      setMessage({ severity: 'success', text: 'Usuario creado correctamente.' });
-    } catch (error) {
-      setMessage({
-        severity: createdUser ? 'warning' : 'error',
-        text: error.message || 'No fue posible crear el usuario.',
-      });
-    } finally {
-      endWrite();
-    }
-  }
-
-  async function handleSaveChanges(e) {
-    e.preventDefault();
-    if (!editingUser || !selectedUser) return;
-
-    const nombre = editingUser.nombre.trim();
-    const correo = editingUser.correo.trim().toLowerCase();
-
-    if (!nombre || !correo || !editingUser.rol) {
-      setMessage({ severity: 'error', text: 'Completa nombre, correo y rol.' });
-      return;
-    }
-
-    if (!beginWrite()) return;
-    const desiredStatus = editingUser.estatus;
-
-    try {
-      const result = await apiRequest(`/usuarios/${editingUser.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          nombreCompleto: nombre,
-          correo,
-          rol: normalizarRol(editingUser.rol),
-        }),
-      });
-
-      let updatedUser = { ...selectedUser, ...toFrontendUser(result.data || result) };
-
-      if (desiredStatus !== updatedUser.estatus) {
-        const statusResult = await apiRequest(`/usuarios/${updatedUser.id}/estatus`, {
-          method: 'PATCH',
-          body: JSON.stringify({ activo: desiredStatus === 'ACTIVO' }),
-        });
-        updatedUser = { ...updatedUser, ...toFrontendUser(statusResult.data || statusResult) };
-      }
-
-      putUser(updatedUser);
-      setSelectedUser(updatedUser);
-      setEditingUser({ ...updatedUser });
-      setMessage({ severity: 'success', text: 'Cambios guardados correctamente.' });
-    } catch (error) {
-      setMessage({ severity: 'error', text: error.message || 'No fue posible guardar los cambios.' });
-    } finally {
-      endWrite();
-    }
-  }
-
-  async function toggleUserStatus(user) {
-    if (!beginWrite()) return;
-    const nextActive = user.estatus !== 'ACTIVO';
-
-    try {
-      const result = await apiRequest(`/usuarios/${user.id}/estatus`, {
-        method: 'PATCH',
-        body: JSON.stringify({ activo: nextActive }),
-      });
-
-      const updatedUser = { ...user, ...toFrontendUser(result.data || result) };
-      putUser(updatedUser);
-
-      if (selectedUser?.id === user.id) {
-        setSelectedUser(updatedUser);
-        setEditingUser({ ...updatedUser });
-      }
-
-      setMessage({
-        severity: 'success',
-        text: nextActive ? 'Usuario activado correctamente.' : 'Usuario desactivado correctamente.',
-      });
-    } catch (error) {
-      setMessage({ severity: 'error', text: error.message || 'No fue posible cambiar el estatus.' });
-    } finally {
-      endWrite();
-    }
-  }
-
-  async function handleConfirmDelete() {
-    if (!userToDelete || !beginWrite()) return;
-    try {
-      await apiRequest(`/usuarios/${userToDelete.id}`, { method: 'DELETE' });
-      setUsers((current) => current.filter((u) => u.id !== userToDelete.id));
-      if (selectedUser?.id === userToDelete.id) {
-        closeDetail();
-      }
-      setMessage({
-        severity: 'success',
-        text: `El usuario ${userToDelete.nombre} ha sido eliminado definitivamente.`,
-      });
-    } catch (err) {
-      setMessage({ severity: 'error', text: err.message || 'No fue posible eliminar al usuario.' });
-    } finally {
-      setUserToDelete(null);
-      endWrite();
-    }
-  }
+  const cerrarYRecargar = (m) => {
+    setFormulario(null);
+    setPorEliminar(null);
+    setMensaje(m);
+    cargar();
+  };
 
   return (
     <DashboardLayout>
-      <Box sx={{ pb: 4, pt: 0.5, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-        {message && (
-          <Alert severity={message.severity} onClose={() => setMessage(null)} sx={{ borderRadius: 2 }}>
-            {message.text}
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
+        {error && (
+          <Alert severity="error" icon={<ErrorOutlineOutlined />} sx={{ borderRadius: 2, flexShrink: 0 }} action={<Button color="inherit" size="small" onClick={cargar}>Reintentar</Button>}>
+            {error}
           </Alert>
         )}
-
-        {loadError && (
-          <Alert
-            severity="error"
-            action={
-              <Button color="inherit" size="small" onClick={loadUsers} disabled={busy}>
-                Reintentar
-              </Button>
-            }
-            sx={{ borderRadius: 2 }}
-          >
-            {loadError}
-          </Alert>
-        )}
-
-        {/* 1. KPIs de roles con animación hover e imágenes */}
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(4, 1fr)' },
-            gap: 2,
-          }}
-        >
-          <KpiCard
-            label="Supervisores"
-            value={totals.supervisores}
-            sub="Supervisores y administradores"
-            bg="#EAF2FA"
-            color="#155E9C"
-            imgSrc="/supervisor.webp"
-          />
-          <KpiCard
-            label="Distribuidores"
-            value={totals.distribuidores}
-            sub="Distribuidores activos"
-            bg="#E9F9F1"
-            color="#0E9F6E"
-            Icon={LocationOnOutlined}
-          />
-          <KpiCard
-            label="ISM/MESA"
-            value={totals.ismMesa}
-            sub="Técnicos activos"
-            bg="#EFEDFA"
-            color="#6D5BD0"
-            Icon={LaptopOutlined}
-          />
-          <KpiCard
-            label="Usuarios inactivos"
-            value={totals.inactivos}
-            sub="Cuentas desactivadas"
-            bg="#FDECEA"
-            color="#C0392B"
-            Icon={PersonRemoveOutlined}
-          />
-        </Box>
-
-        {/* 2. Alta de usuario (Fila horizontal equilibrada) */}
-        <Paper elevation={0} sx={{ ...cardSx, overflow: 'hidden' }}>
-          <Box
-            sx={{
-              px: 3,
-              py: 2,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              borderBottom: `1px solid ${T.border}`,
-            }}
-          >
-            <Box>
-              <Typography sx={{ fontSize: '0.9rem', fontWeight: 700, color: T.text }}>
-                Alta de usuario
-              </Typography>
-              <Typography sx={{ fontSize: '0.72rem', color: T.text3 }}>
-                La contraseña se cifra con bcrypt antes de guardarse
-              </Typography>
-            </Box>
-            <Chip
-              label="Cuenta nueva"
-              size="small"
-              sx={{ bgcolor: '#EAF2FA', color: '#155E9C', fontWeight: 700, fontSize: '0.7rem', borderRadius: 2 }}
-            />
-          </Box>
-
-          <Box
-            component="form"
-            onSubmit={handleCreateUser}
-            sx={{
-              p: 3,
-              display: 'grid',
-              gridTemplateColumns: {
-                xs: '1fr',
-                md: 'repeat(2, 1fr)',
-                lg: '1.2fr 1.3fr 1fr 0.9fr 1.1fr auto',
-              },
-              gap: 2,
-              alignItems: 'center',
-            }}
-          >
-            <TextField
-              label="Nombre completo *"
-              placeholder="Ej. Ana Martínez"
-              size="small"
-              value={createForm.nombre}
-              onChange={(e) => handleCreateField('nombre', e.target.value)}
-              disabled={busy}
-              slotProps={{ input: { sx: { bgcolor: '#F8FAFC', borderRadius: 2, fontSize: '0.84rem' } } }}
-            />
-
-            <TextField
-              label="Usuario / correo *"
-              placeholder="ana@execon.mx"
-              type="email"
-              size="small"
-              value={createForm.correo}
-              onChange={(e) => handleCreateField('correo', e.target.value)}
-              disabled={busy}
-              slotProps={{
-                input: {
-                  startAdornment: (
-                    <InputAdornment position="start">
-                      <EmailOutlined sx={{ fontSize: 16, color: T.text3 }} />
-                    </InputAdornment>
-                  ),
-                  sx: { bgcolor: '#F8FAFC', borderRadius: 2, fontSize: '0.84rem' },
-                },
-              }}
-            />
-
-            <FormControl size="small" disabled={busy}>
-              <InputLabel id="crear-rol-label">Rol *</InputLabel>
-              <Select
-                labelId="crear-rol-label"
-                label="Rol *"
-                value={createForm.rol}
-                onChange={(e) => handleCreateField('rol', e.target.value)}
-                sx={{ bgcolor: '#F8FAFC', borderRadius: 2, fontSize: '0.84rem' }}
-              >
-                {ROLES.map((r) => (
-                  <MenuItem key={r.value} value={r.value} sx={{ fontSize: '0.84rem' }}>
-                    {r.label}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" disabled={busy}>
-              <InputLabel id="crear-estatus-label">Estatus</InputLabel>
-              <Select
-                labelId="crear-estatus-label"
-                label="Estatus"
-                value={createForm.estatus}
-                onChange={(e) => handleCreateField('estatus', e.target.value)}
-                sx={{ bgcolor: '#F8FAFC', borderRadius: 2, fontSize: '0.84rem' }}
-              >
-                <MenuItem value="ACTIVO" sx={{ fontSize: '0.84rem' }}>Activo</MenuItem>
-                <MenuItem value="INACTIVO" sx={{ fontSize: '0.84rem' }}>Inactivo</MenuItem>
-              </Select>
-            </FormControl>
-
-            <TextField
-              label="Contraseña inicial *"
-              placeholder="••••••••"
-              type="password"
-              size="small"
-              value={createForm.contrasena}
-              onChange={(e) => handleCreateField('contrasena', e.target.value)}
-              disabled={busy}
-              helperText={REGLAS_CONTRASENA.es}
-              slotProps={{
-                htmlInput: { minLength: 8 },
-                input: { sx: { bgcolor: '#F8FAFC', borderRadius: 2, fontSize: '0.84rem' } },
-              }}
-            />
-
-            <Button
-              type="submit"
-              variant="contained"
-              disableElevation
-              disabled={busy}
-              startIcon={saving ? <CircularProgress size={16} color="inherit" /> : <AddOutlined />}
-              sx={{
-                bgcolor: T.primary,
-                textTransform: 'none',
-                fontWeight: 800,
-                fontSize: '0.86rem',
-                borderRadius: 2,
-                height: 40,
-                px: 2.5,
-                whiteSpace: 'nowrap',
-                '&:hover': { bgcolor: '#002642' },
-              }}
-            >
-              Crear usuario
-            </Button>
-          </Box>
-        </Paper>
-
-        {/* 3. Layout Maestro-Detalle (Tabla + Panel lateral sticky) */}
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: { xs: '1fr', lg: selectedUser ? '1fr 340px' : '1fr' },
-            gap: 2.5,
-            alignItems: 'start',
-          }}
-        >
-          {/* Tabla de usuarios */}
-          <Paper elevation={0} sx={{ ...cardSx, overflow: 'hidden' }}>
-            <Box
-              sx={{
-                px: 3,
-                py: 2,
-                display: 'flex',
-                flexDirection: { xs: 'column', md: 'row' },
-                justifyContent: 'space-between',
-                alignItems: { xs: 'flex-start', md: 'center' },
-                gap: 2,
-                borderBottom: `1px solid ${T.border}`,
-              }}
-            >
-              <Box>
-                <Typography sx={{ fontSize: '0.9rem', fontWeight: 700, color: T.text }}>
-                  Usuarios registrados
-                </Typography>
-                <Typography sx={{ fontSize: '0.72rem', color: T.text3 }}>
-                  Haz clic en una fila para consultar o editar su información
-                </Typography>
-              </Box>
-
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems="center">
-                <FormControl size="small" sx={{ minWidth: 160 }}>
-                  <Select
-                    value={roleFilter}
-                    onChange={(e) => setRoleFilter(e.target.value)}
-                    startAdornment={
-                      <InputAdornment position="start">
-                        <TuneOutlined sx={{ fontSize: 16, color: T.text3 }} />
-                      </InputAdornment>
-                    }
-                    sx={{ bgcolor: T.head, borderRadius: 2, fontSize: '0.8rem' }}
-                  >
-                    <MenuItem value="TODOS" sx={{ fontSize: '0.8rem' }}>Todos los roles</MenuItem>
-                    {ROLES.map((r) => (
-                      <MenuItem key={r.value} value={r.value} sx={{ fontSize: '0.8rem' }}>
-                        {r.label}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-
-                <TextField
-                  size="small"
-                  placeholder="Buscar usuario…"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  slotProps={{
-                    input: {
-                      startAdornment: (
-                        <InputAdornment position="start">
-                          <SearchOutlined sx={{ fontSize: 18, color: T.text3 }} />
-                        </InputAdornment>
-                      ),
-                      sx: { bgcolor: T.head, borderRadius: 2, fontSize: '0.8rem' },
-                    },
-                  }}
-                  sx={{ minWidth: { xs: '100%', sm: 220 } }}
-                />
-              </Stack>
+        {!usuarios ? (
+          !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
+        ) : (
+          <>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.1fr)' }, gap: 1.25, flexShrink: 0 }}>
+              <Kpi label="Usuarios activos" value={activos.todos} extra={`/ ${lista.length}`} color={C.navy} foot="Pueden iniciar sesión" />
+              <Kpi label="ISM/MESA" value={activos.ism} color={C.purple} foot={textoInactivos('ism')} />
+              <Kpi label="Supervisores" value={activos.supervisores} color={C.blue} foot="Incluye administradores" />
+              <Kpi label="Distribuidores" value={activos.distribuidores} color={C.green} foot={textoInactivos('distribuidores')} />
+              <Kpi label="Inactivos" value={conteo.inactivos} color={C.muted} foot="Sin acceso al sistema" />
+              <AccionesVista
+                principal="Nuevo usuario" icono={<AddOutlined sx={{ fontSize: 16 }} />} onPrincipal={() => setFormulario({ usuario: null })}
+                exportar="Exportar Excel" iconoExportar={<DownloadOutlined sx={{ fontSize: 15 }} />} onExportar={exportar}
+              />
             </Box>
 
-            <TableContainer>
-              <Table size="small" sx={{ minWidth: 650 }}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell sx={thSx}>Usuario</TableCell>
-                    <TableCell sx={thSx}>Rol</TableCell>
-                    <TableCell sx={thSx}>Estatus</TableCell>
-                    <TableCell sx={thSx}>Último acceso</TableCell>
-                    <TableCell align="right" sx={thSx}>
-                      Acciones
-                    </TableCell>
-                  </TableRow>
-                </TableHead>
-
-                <TableBody>
-                  {loadingUsers ? (
-                    <TableRow>
-                      <TableCell colSpan={5} align="center" sx={{ py: 6 }}>
-                        <CircularProgress size={28} sx={{ color: T.primary }} />
-                        <Typography sx={{ fontSize: '0.8rem', color: T.text3, mt: 1 }}>
-                          Cargando usuarios...
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  ) : visibleUsers.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} align="center" sx={{ py: 6, border: 0 }}>
-                        <PersonOutlineOutlined sx={{ fontSize: 38, color: '#CBD5E1', mb: 0.5 }} />
-                        <Typography sx={{ fontSize: '0.86rem', fontWeight: 700, color: T.text2 }}>
-                          No se encontraron usuarios
-                        </Typography>
-                        <Typography sx={{ fontSize: '0.72rem', color: T.text3 }}>
-                          Intenta con otro filtro o agrega un usuario en el formulario superior.
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    visibleUsers.map((user) => {
-                      const isActive = user.estatus === 'ACTIVO';
-                      const isSelected = selectedUser?.id === user.id;
-
-                      return (
-                        <TableRow
-                          key={user.id}
-                          hover
-                          onClick={() => selectUser(user)}
-                          sx={{
-                            cursor: 'pointer',
-                            bgcolor: isSelected ? '#EAF2FA !important' : 'inherit',
-                            '&:last-child td, &:last-child th': { border: 0 },
-                          }}
-                        >
-                          <TableCell sx={{ py: 1.4 }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-                              <Avatar
-                                sx={{
-                                  width: 32,
-                                  height: 32,
-                                  fontSize: '0.72rem',
-                                  fontWeight: 800,
-                                  background: 'linear-gradient(135deg,#1D6FB8,#14406A)',
-                                }}
-                              >
-                                {getInitials(user.nombre)}
-                              </Avatar>
-                              <Box sx={{ minWidth: 0 }}>
-                                <Typography sx={{ fontSize: '0.82rem', fontWeight: 700, color: T.text }}>
-                                  {user.nombre || 'Sin nombre'}
-                                </Typography>
-                                <Typography sx={{ fontSize: '0.72rem', color: T.text3 }}>
-                                  {user.correo}
-                                </Typography>
-                              </Box>
-                            </Box>
-                          </TableCell>
-
-                          <TableCell sx={{ py: 1.4 }}>
-                            <RolBadge rol={user.rol} />
-                          </TableCell>
-
-                          <TableCell sx={{ py: 1.4 }}>
-                            <Chip
-                              size="small"
-                              label={isActive ? 'Activo' : 'Inactivo'}
-                              sx={{
-                                bgcolor: isActive ? '#E9F9F1' : '#F1F5F9',
-                                color: isActive ? '#0E9F6E' : '#64748B',
-                                fontWeight: 700,
-                                fontSize: '0.7rem',
-                                borderRadius: 5,
-                                height: 22,
-                              }}
-                            />
-                          </TableCell>
-
-                          <TableCell sx={{ py: 1.4, fontSize: '0.78rem', color: T.text2 }}>
-                            {formatDateTime(user.ultimoAcceso, locale)}
-                          </TableCell>
-
-                          <TableCell align="right" sx={{ py: 1.4 }} onClick={(e) => e.stopPropagation()}>
-                            <Stack direction="row" spacing={0.6} justifyContent="flex-end">
-                              <Tooltip title="Editar">
-                                <IconButton size="small" onClick={() => selectUser(user)} sx={iconBtnSx}>
-                                  <EditOutlined fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-
-                              <Tooltip title={isActive ? 'Desactivar' : 'Activar'}>
-                                <IconButton
-                                  size="small"
-                                  onClick={() => toggleUserStatus(user)}
-                                  disabled={busy}
-                                  sx={{
-                                    ...iconBtnSx,
-                                    color: isActive ? '#B45309' : '#0E9F6E',
-                                  }}
-                                >
-                                  <PersonRemoveOutlined fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-
-                              <Tooltip title="Eliminar">
-                                <IconButton
-                                  size="small"
-                                  onClick={() => setUserToDelete(user)}
-                                  disabled={busy}
-                                  sx={{
-                                    ...iconBtnSx,
-                                    color: '#DC2626',
-                                    '&:hover': { bgcolor: '#FDECEA', borderColor: '#F5C6C0' },
-                                  }}
-                                >
-                                  <DeleteOutlineOutlined fontSize="small" />
-                                </IconButton>
-                              </Tooltip>
-                            </Stack>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </TableContainer>
-
-            {/* Paginación */}
-            <Box
-              sx={{
-                px: 3,
-                py: 1.6,
-                borderTop: `1px solid ${T.border}`,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <Typography sx={{ fontSize: '0.74rem', color: T.text3 }}>
-                {filteredUsers.length === 0
-                  ? '0 registros'
-                  : `${effectivePage * rowsPerPage + 1}–${Math.min(
-                      (effectivePage + 1) * rowsPerPage,
-                      filteredUsers.length
-                    )} de ${filteredUsers.length} usuarios`}
-              </Typography>
-
-              <Stack direction="row" spacing={1}>
-                <IconButton
-                  size="small"
-                  disabled={effectivePage <= 0}
-                  onClick={() => setPage((p) => Math.max(0, p - 1))}
-                  sx={iconBtnSx}
-                >
-                  <NavigateBefore fontSize="small" />
-                </IconButton>
-                <IconButton
-                  size="small"
-                  disabled={effectivePage >= lastPage}
-                  onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
-                  sx={iconBtnSx}
-                >
-                  <NavigateNext fontSize="small" />
-                </IconButton>
-              </Stack>
-            </Box>
-          </Paper>
-
-          {/* Panel Lateral: Detalle / Edición Sticky */}
-          {selectedUser && editingUser && (
-            <Paper
-              elevation={0}
-              component="form"
-              onSubmit={handleSaveChanges}
-              sx={{
-                ...cardSx,
-                position: 'sticky',
-                top: 16,
-                overflow: 'hidden',
-              }}
-            >
-              {/* Hero del usuario seleccionado */}
-              <Box
-                sx={{
-                  p: 3,
-                  textAlign: 'center',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  borderBottom: `1px solid ${T.border}`,
-                  position: 'relative',
-                }}
-              >
-                <IconButton
-                  size="small"
-                  onClick={closeDetail}
-                  sx={{ position: 'absolute', top: 12, right: 12, color: T.text3 }}
-                >
-                  <CloseOutlined fontSize="small" />
-                </IconButton>
-
-                <Avatar
-                  sx={{
-                    width: 56,
-                    height: 56,
-                    fontSize: '1.2rem',
-                    fontWeight: 800,
-                    background: 'linear-gradient(135deg,#1D6FB8,#14406A)',
-                    mb: 1.2,
-                  }}
-                >
-                  {getInitials(editingUser.nombre)}
-                </Avatar>
-                <Typography sx={{ fontSize: '0.96rem', fontWeight: 800, color: T.text }}>
-                  {editingUser.nombre || 'Sin nombre'}
-                </Typography>
-                <Typography sx={{ fontSize: '0.74rem', color: T.text3 }}>{editingUser.correo}</Typography>
-                <Box sx={{ mt: 1 }}>
-                  <RolBadge rol={editingUser.rol} />
-                </Box>
-              </Box>
-
-              {/* Formulario de edición rápida */}
-              <Box sx={{ p: 2.5, display: 'flex', flexDirection: 'column', gap: 2 }}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Nombre completo"
-                  value={editingUser.nombre}
-                  onChange={(e) => handleEditField('nombre', e.target.value)}
-                  disabled={saving}
-                  slotProps={{ input: { sx: { borderRadius: 2, fontSize: '0.84rem' } } }}
-                />
-
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Correo / Usuario"
-                  value={editingUser.correo}
-                  onChange={(e) => handleEditField('correo', e.target.value)}
-                  disabled={saving}
-                  slotProps={{ input: { sx: { borderRadius: 2, fontSize: '0.84rem' } } }}
-                />
-
-                <FormControl fullWidth size="small" disabled={saving}>
-                  <InputLabel id="edit-rol-label">Rol</InputLabel>
-                  <Select
-                    labelId="edit-rol-label"
-                    label="Rol"
-                    value={editingUser.rol}
-                    onChange={(e) => handleEditField('rol', e.target.value)}
-                    sx={{ borderRadius: 2, fontSize: '0.84rem' }}
-                  >
-                    {ROLES.map((r) => (
-                      <MenuItem key={r.value} value={r.value} sx={{ fontSize: '0.84rem' }}>
-                        {r.label}
-                      </MenuItem>
-                    ))}
-                  </Select>
-                </FormControl>
-
-                <Box
-                  sx={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    p: 1.5,
-                    bgcolor: T.head,
-                    borderRadius: 2,
-                    border: `1px solid ${T.border}`,
-                  }}
-                >
-                  <Box>
-                    <Typography sx={{ fontSize: '0.76rem', fontWeight: 700, color: T.text }}>
-                      Estatus de la cuenta
-                    </Typography>
-                    <Typography sx={{ fontSize: '0.68rem', color: T.text3 }}>
-                      {editingUser.estatus === 'ACTIVO' ? 'Permite acceso al sistema' : 'Acceso bloqueado'}
-                    </Typography>
-                  </Box>
-                  <Switch
-                    checked={editingUser.estatus === 'ACTIVO'}
-                    onChange={(e) => handleEditField('estatus', e.target.checked ? 'ACTIVO' : 'INACTIVO')}
-                    disabled={saving}
-                    size="small"
-                  />
-                </Box>
-
-                <Divider sx={{ my: 0.5 }} />
-
-                {/* Metadatos */}
-                <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-                  <Box>
-                    <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, color: T.text3, textTransform: 'uppercase' }}>
-                      Último acceso
-                    </Typography>
-                    <Typography sx={{ fontSize: '0.76rem', color: T.text, mt: 0.3 }}>
-                      {formatDateTime(selectedUser.ultimoAcceso, locale)}
-                    </Typography>
-                  </Box>
-                  <Box>
-                    <Typography sx={{ fontSize: '0.65rem', fontWeight: 700, color: T.text3, textTransform: 'uppercase' }}>
-                      Fecha de alta
-                    </Typography>
-                    <Typography sx={{ fontSize: '0.76rem', color: T.text, mt: 0.3 }}>
-                      {formatDateTime(selectedUser.fechaCreacion, locale)}
-                    </Typography>
-                  </Box>
-                </Box>
-
-                {/* Botones de acción */}
-                <Stack direction="row" spacing={1.2} sx={{ mt: 1 }}>
-                  <Button
-                    type="button"
-                    variant="outlined"
-                    color="error"
-                    fullWidth
-                    disabled={saving}
-                    onClick={() => setUserToDelete(selectedUser)}
-                    sx={{
-                      textTransform: 'none',
-                      fontWeight: 700,
-                      fontSize: '0.8rem',
-                      borderRadius: 2,
-                    }}
-                  >
-                    Eliminar
-                  </Button>
-
-                  <Button
-                    type="submit"
-                    variant="contained"
-                    fullWidth
-                    disabled={saving}
-                    sx={{
-                      bgcolor: T.primary,
-                      textTransform: 'none',
-                      fontWeight: 800,
-                      fontSize: '0.8rem',
-                      borderRadius: 2,
-                      '&:hover': { bgcolor: '#002642' },
-                    }}
-                  >
-                    {saving ? <CircularProgress size={16} color="inherit" /> : 'Guardar'}
-                  </Button>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 1fr) 280px', xl: 'minmax(0, 1fr) 330px' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+              <Box sx={{ ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: { xs: 420, lg: 0 } }}>
+                <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', rowGap: 1 }}>
+                  <Titulo>Usuarios</Titulo>
+                  <Box sx={{ flex: 1 }} />
+                  <Segmentos valor={filtro} onChange={setFiltro} opciones={FILTROS.map(([k, t]) => [k, t, conteo[k]])} />
+                  <Buscador valor={busqueda} onChange={setBusqueda} placeholder="Nombre o correo" ancho={150} />
                 </Stack>
+                <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+                  <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr>
+                        {columnas.map((c) => <ThTabla key={c.clave} col={c} tabla={tabla} sx={thSx}>{c.titulo}</ThTabla>)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tabla.visibles.map((u) => (
+                        <Box component="tr" key={u.id} sx={{ '&:hover': { bgcolor: C.soft } }}>
+                          <Box component="td" sx={tdSx}>
+                            <Stack direction="row" spacing={1} sx={{ alignItems: 'center', opacity: u.activo ? 1 : 0.6 }}>
+                              <Avatar nombre={u.nombre} color={AVATAR_COLORES[u.id % AVATAR_COLORES.length]} size={28} />
+                              <Typography noWrap title={u.nombre} sx={{ fontSize: '0.8rem', fontWeight: 600, maxWidth: { xs: 170, xl: 280 } }}>{u.nombre}</Typography>
+                            </Stack>
+                          </Box>
+                          <Box component="td" sx={{ ...tdSx, color: C.secondary, width: '100%', maxWidth: 0, minWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }} title={u.correo}>{u.correo}</Box>
+                          <Box component="td" sx={tdSx}><ChipRol rol={u.rol} /></Box>
+                          <Box component="td" sx={tdSx}><ChipCuenta activo={u.activo} /></Box>
+                          <Box component="td" sx={tdSx}><EstatusAhora estatus={u.rol === 'ISM/MESA' && u.activo ? estatus?.[u.id] : null} /></Box>
+                          <Box component="td" sx={{ ...tdSx, px: 0.75, textAlign: 'right' }}>
+                            <IconButton size="small" title="Editar" onClick={() => setFormulario({ usuario: u })}><EditOutlined sx={{ fontSize: 16 }} /></IconButton>
+                          </Box>
+                        </Box>
+                      ))}
+                    </tbody>
+                  </Box>
+                  {tabla.visibles.length === 0 && (
+                    <Typography sx={{ textAlign: 'center', py: 6, fontSize: '0.82rem', color: C.muted }}>Ningún usuario coincide con el filtro.</Typography>
+                  )}
+                </Box>
               </Box>
-            </Paper>
-          )}
-        </Box>
 
-        {/* Diálogo de Confirmación para Eliminar Usuario */}
-        <Dialog
-          open={Boolean(userToDelete)}
-          onClose={() => !saving && setUserToDelete(null)}
-          maxWidth="xs"
-          fullWidth
-          slotProps={{ paper: { sx: { borderRadius: 2.5, p: 1 } } }}
-        >
-          <DialogTitle sx={{ fontWeight: 800, color: '#DC2626', fontSize: '1.05rem' }}>
-            ¿Eliminar usuario?
-          </DialogTitle>
-          <DialogContent>
-            <DialogContentText sx={{ fontSize: '0.86rem', color: T.text2 }}>
-              Estás a punto de eliminar definitivamente la cuenta de{' '}
-              <strong>{userToDelete?.nombre}</strong> ({userToDelete?.correo}). Esta acción no se puede deshacer.
-            </DialogContentText>
-          </DialogContent>
-          <DialogActions sx={{ p: 2 }}>
-            <Button
-              onClick={() => setUserToDelete(null)}
-              disabled={saving}
-              sx={{ textTransform: 'none', color: T.text2, fontWeight: 700 }}
-            >
-              Cancelar
-            </Button>
-            <Button
-              onClick={handleConfirmDelete}
-              variant="contained"
-              color="error"
-              disabled={saving}
-              sx={{ textTransform: 'none', fontWeight: 800, borderRadius: 2 }}
-            >
-              {saving ? 'Eliminando...' : 'Sí, eliminar'}
-            </Button>
-          </DialogActions>
-        </Dialog>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0 }}>
+                <UsuariosPorRol usuarios={lista} />
+                <IsmAhora estatus={estatus} />
+                <ReglasContrasena />
+              </Box>
+            </Box>
+          </>
+        )}
       </Box>
+
+      {formulario && (
+        <FormularioUsuario usuario={formulario.usuario} locale={locale} onClose={() => setFormulario(null)} onGuardado={cerrarYRecargar} onEliminar={setPorEliminar} />
+      )}
+      {porEliminar && <ConfirmarEliminar usuario={porEliminar} onClose={() => setPorEliminar(null)} onEliminado={cerrarYRecargar} />}
+      <Snackbar open={Boolean(mensaje)} autoHideDuration={3500} onClose={() => setMensaje(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}>
+        {mensaje ? <Alert severity={mensaje.severity} onClose={() => setMensaje(null)} sx={{ fontSize: '0.8rem' }}>{mensaje.text}</Alert> : <span />}
+      </Snackbar>
     </DashboardLayout>
   );
 }

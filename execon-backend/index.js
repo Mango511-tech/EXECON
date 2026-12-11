@@ -172,7 +172,10 @@ app.get('/api/catalogos/sitios', async (request, response) => {
    GESTIÓN DE USUARIOS
    ========================================================= */
 
-app.get('/api/usuarios', async (request, response) => {
+// Solo supervisión puede ver y administrar cuentas (estatus-actividad tiene sus propios roles)
+const soloSupervision = [verificarToken, permitirRoles('admin', 'supervisor')];
+
+app.get('/api/usuarios', soloSupervision, async (request, response) => {
   try {
     const result = await pool.query(`
       SELECT
@@ -196,7 +199,7 @@ app.get('/api/usuarios', async (request, response) => {
   }
 });
 
-app.post('/api/usuarios', async (request, response) => {
+app.post('/api/usuarios', soloSupervision, async (request, response) => {
   let client;
 
   try {
@@ -282,12 +285,12 @@ app.post('/api/usuarios', async (request, response) => {
   }
 });
 
-app.put('/api/usuarios/:id', async (request, response) => {
+app.put('/api/usuarios/:id', soloSupervision, async (request, response) => {
   let client;
 
   try {
     const userId = Number(request.params.id);
-    const { nombreCompleto, correo, rol } = request.body;
+    const { nombreCompleto, correo, rol, contrasena } = request.body; // contrasena: opcional
 
     const nombreLimpio = String(nombreCompleto || '').trim();
     const correoLimpio = normalizarCorreo(correo);
@@ -305,6 +308,12 @@ app.put('/api/usuarios/:id', async (request, response) => {
       return response.status(400).json({ message: 'El rol seleccionado no es válido.' });
     }
 
+    const reglaContrasena = contrasena ? errorContrasena(contrasena) : null;
+    if (reglaContrasena) {
+      return response.status(400).json({ message: reglaContrasena });
+    }
+    const contrasenaHash = contrasena ? await bcrypt.hash(String(contrasena), 10) : null;
+
     client = await pool.connect();
     await client.query('BEGIN');
 
@@ -321,7 +330,7 @@ app.put('/api/usuarios/:id', async (request, response) => {
     const usuarioActualizado = await client.query(
       `
         UPDATE usuarios
-        SET nombre_completo = $1, correo = $2, rol = $3
+        SET nombre_completo = $1, correo = $2, rol = $3, contrasena = COALESCE($5, contrasena)
         WHERE id = $4
         RETURNING
           id,
@@ -335,7 +344,7 @@ app.put('/api/usuarios/:id', async (request, response) => {
             ELSE 'ACTIVO'
           END AS estatus
       `,
-      [nombreLimpio, correoLimpio, rolLimpio, userId],
+      [nombreLimpio, correoLimpio, rolLimpio, userId, contrasenaHash],
     );
 
     if (usuarioActualizado.rowCount === 0) {
@@ -359,7 +368,7 @@ app.put('/api/usuarios/:id', async (request, response) => {
 });
 
 // ACTIVAR / DESACTIVAR USUARIO
-app.patch('/api/usuarios/:id/estatus', async (request, response) => {
+app.patch('/api/usuarios/:id/estatus', soloSupervision, async (request, response) => {
   try {
     const userId = Number(request.params.id);
     const { activo } = request.body;
@@ -440,7 +449,7 @@ app.patch(
 );
 
 // ELIMINAR USUARIO DEFINITIVAMENTE
-app.delete('/api/usuarios/:id', async (request, response) => {
+app.delete('/api/usuarios/:id', soloSupervision, async (request, response) => {
   let client;
 
   try {
