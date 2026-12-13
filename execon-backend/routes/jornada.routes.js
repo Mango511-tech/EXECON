@@ -105,10 +105,11 @@ router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA'), async (req, res
              ON i.id_ism_asignado = $1 AND UPPER(TRIM(i.estatus)) = 'FINALIZADO' AND i.finalizado_en::date = d::date
           GROUP BY d ORDER BY d`, yo),
       pool.query(
-        `SELECT estatus, (EXTRACT(EPOCH FROM desde) * 1000)::float8 AS "desdeMs"
-           FROM public.historial_estatus
-          WHERE id_ingeniero = $1 AND desde >= CURRENT_DATE
-          ORDER BY desde, id`, yo).catch(SIN_TABLA),
+        // to_jsonb: la columna actividad (migración 009) puede no existir todavía
+        `SELECT h.estatus, to_jsonb(h) ->> 'actividad' AS actividad, (EXTRACT(EPOCH FROM h.desde) * 1000)::float8 AS "desdeMs"
+           FROM public.historial_estatus h
+          WHERE h.id_ingeniero = $1 AND h.desde >= CURRENT_DATE
+          ORDER BY h.desde, h.id`, yo).catch(SIN_TABLA),
       pool.query(
         `SELECT p.id, p.numero, eq.nombre AS equipo, p.comida_inicio, p.comida_fin, h.hora_inicio, h.hora_fin
            FROM public.rotacion_asignaciones a

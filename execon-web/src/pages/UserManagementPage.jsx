@@ -36,7 +36,7 @@ const ROLES = [
   { value: 'admin', label: 'Administrador', color: C.navy, bg: '#E3EAF0' },
   { value: 'supervisor', label: 'Supervisor', color: C.blue, bg: '#E8F1FB' },
   { value: 'distribuidor', label: 'Distribuidor', color: C.greenText, bg: '#E7F7EF' },
-  { value: 'ISM/MESA', label: 'ISM/MESA', color: C.purple, bg: '#EFECFA' },
+  { value: 'ISM/MESA', label: 'Mesa', color: C.purple, bg: '#EFECFA' },
 ];
 const FILTROS = [
   ['todos', 'Todos', () => true],
@@ -45,7 +45,7 @@ const FILTROS = [
   ['ism', 'ISM/MESA', (u) => u.rol === 'ISM/MESA'],
   ['inactivos', 'Inactivos', (u) => !u.activo],
 ];
-const ORDEN_ESTATUS = ['mesa', 'campo', 'proyecto', 'comida', 'sin_reportar', 'terminada', 'vacaciones'];
+const ORDEN_ESTATUS = ['mesa', 'campo', 'proyecto', 'comida', 'offline', 'sin_reportar', 'terminada', 'vacaciones'];
 
 const thSx = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', whiteSpace: 'nowrap', textAlign: 'left', px: 1.25, py: 0.75, borderBottom: `1px solid ${C.border}`, bgcolor: C.soft, position: 'sticky', top: 0, zIndex: 1 };
 const tdSx = { px: 1.25, py: 0.75, borderBottom: `1px solid ${C.track}`, fontSize: '0.8rem', color: C.text, verticalAlign: 'middle', whiteSpace: 'nowrap' };
@@ -161,7 +161,7 @@ function IsmAhora({ estatus }) {
   const filas = ORDEN_ESTATUS.map((k) => [ESTATUS_ISM[k].label, valores.filter((v) => v === k).length, ESTATUS_ISM[k].color]);
   return (
     <Box sx={{ ...cardSx, px: 2, py: 1.5, flex: { lg: 1 }, minHeight: 0, overflow: 'auto' }}>
-      <Titulo>ISM/MESA ahora</Titulo>
+      <Titulo>Mesa ahora</Titulo>
       <Box sx={{ mt: 1.25 }}>
         {estatus
           ? <Barras filas={filas} anchoTexto={108} />
@@ -380,7 +380,7 @@ export default function UserManagementPage() {
           <>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.1fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi label="Usuarios activos" value={activos.todos} extra={`/ ${lista.length}`} color={C.navy} foot="Pueden iniciar sesión" />
-              <Kpi label="ISM/MESA" value={activos.ism} color={C.purple} foot={textoInactivos('ism')} />
+              <Kpi label="Mesa" value={activos.ism} color={C.purple} foot={textoInactivos('ism')} />
               <Kpi label="Supervisores" value={activos.supervisores} color={C.blue} foot="Incluye administradores" />
               <Kpi label="Distribuidores" value={activos.distribuidores} color={C.green} foot={textoInactivos('distribuidores')} />
               <Kpi label="Inactivos" value={conteo.inactivos} color={C.muted} foot="Sin acceso al sistema" />

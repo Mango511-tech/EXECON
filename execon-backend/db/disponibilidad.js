@@ -25,7 +25,8 @@ const SQL_DISPONIBILIDAD = `
       WHEN pe.tipo = 'VACACIONES' OR rj.estatus = 'vacaciones' THEN 'De vacaciones'
       WHEN pe.tipo = 'PROYECTO' OR rj.estatus = 'proyecto' THEN 'En proyecto'
       WHEN rj.id IS NULL OR rj.hora_entrada IS NULL THEN 'Sin entrada hoy (fuera de jornada)'
-      WHEN rj.hora_salida IS NOT NULL OR rj.estatus = 'sin_reportar' THEN 'Offline · jornada terminada'
+      WHEN rj.hora_salida IS NOT NULL THEN 'Jornada terminada'
+      WHEN rj.estatus = 'sin_reportar' THEN 'Fuera de línea'
       WHEN rj.estatus = 'comida' THEN 'En ' || COALESCE(NULLIF(rj.estatus_actual, ''), 'comida')
       WHEN rj.estatus NOT IN ('mesa', 'campo') THEN 'No disponible'
       WHEN COALESCE(carga.abiertos, 0) >= ${MAX_ONSITES_ABIERTOS} THEN '${MAX_ONSITES_ABIERTOS} actividades abiertas'

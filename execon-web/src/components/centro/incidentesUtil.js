@@ -19,6 +19,7 @@ export const ESTATUS_ISM = {
   proyecto: { label: 'En proyecto', en: 'In project', color: C.purple, bg: '#EFECFA' },
   comida: { label: 'En comida', en: 'At lunch', color: C.orangeDark, bg: '#FDF3E3' },
   sin_reportar: { label: 'Sin reportar', en: 'Unreported', color: C.red, bg: '#FDECEC' },
+  offline: { label: 'Fuera de línea', en: 'Offline', color: '#64748B', bg: '#EEF1F5' },
   terminada: { label: 'Jornada terminada', en: 'Shift ended', color: C.muted, bg: C.track },
   vacaciones: { label: 'Vacaciones', en: 'On vacation', color: C.muted, bg: C.track },
 };

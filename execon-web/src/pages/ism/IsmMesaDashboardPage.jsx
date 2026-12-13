@@ -46,9 +46,11 @@ const ACTIVIDADES = [
   ['Atendiendo Backlog', 'mesa'],
   ['Outbound Calls', 'mesa'],
   ['Idle', 'mesa'],
+  ['Offline', 'offline'],
 ];
 // El sistema también cambia el estatus (al asignar o concluir) y guarda otra etiqueta
 const ACTIVIDAD_POR_ESTATUS = { mesa: 'Available', campo: 'Asistencia en campo', comida: 'Lunch' };
+// Sin la columna actividad (antes de la migración 009) el historial solo trae el estatus de la BD
 
 const panelSx = { ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, overflow: 'hidden' };
 const botonSx = { bgcolor: C.navy, fontWeight: 700, textTransform: 'none', '&:hover': { bgcolor: '#002642' } };
@@ -80,10 +82,10 @@ const fechaCorta = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso
 const porIniciar = (i) => i.estatus === 'PENDIENTE' || (i.estatus === 'EN ATENCION' && !i.atencion);
 
 // Mismo criterio que ven supervisor y distribuidor
-function estatusVisible({ estatus, entradaMs }, plan) {
+function estatusVisible({ estatus, entradaMs, salidaMs }, plan) {
   if (plan === 'VACACIONES') return 'vacaciones';
   if (estatus !== 'sin_reportar') return estatus;
-  if (entradaMs) return 'terminada';
+  if (entradaMs) return salidaMs ? 'terminada' : 'offline';
   return plan === 'PROYECTO' ? 'proyecto' : estatus;
 }
 
@@ -129,12 +131,54 @@ const Reloj = memo(function Reloj({ desde, hasta, metaMin }) {
   );
 });
 
-function MiEstatus({ jornada, plan, metaMin, activa, bloqueado, guardando, onCambiar }) {
+// Tiempo que corre en vivo (cada segundo) desde un instante
+const Transcurrido = memo(function Transcurrido({ desde, hasta, sx }) {
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    if (!desde || hasta) return undefined;
+    const id = setInterval(() => { if (!document.hidden) setAhora(Date.now()); }, 1000);
+    return () => clearInterval(id);
+  }, [desde, hasta]);
+  const s = desde ? Math.max(0, Math.floor(((hasta || ahora) - desde) / 1000)) : 0;
+  const dos = (n) => String(n).padStart(2, '0');
+  return <Typography sx={{ fontFamily: MONO, fontWeight: 700, ...sx }}>{dos(Math.floor(s / 3600))}:{dos(Math.floor(s / 60) % 60)}:{dos(s % 60)}</Typography>;
+});
+
+// Tramos del día (historial_estatus): cada cambio de estatus abre uno nuevo y cierra el anterior.
+// Devuelve el tiempo de cada actividad por separado (no se juntan las que comparten estatus).
+function tiempoPorActividad(tramos, finMs) {
+  const total = new Map();
+  tramos.forEach((t, k) => {
+    const nombre = t.actividad || ESTATUS_ISM[t.estatus]?.label || t.estatus;
+    if (t.estatus === 'sin_reportar' && t.actividad !== 'Offline') return; // jornada terminada
+    const fin = tramos[k + 1]?.desdeMs ?? finMs;
+    const ms = Math.max(0, fin - t.desdeMs);
+    const grupo = ACTIVIDADES.find(([n]) => n === nombre)?.[1] || t.estatus;
+    total.set(nombre, { nombre, grupo, ms: (total.get(nombre)?.ms || 0) + ms });
+  });
+  return [...total.values()].sort((a, b) => b.ms - a.ms);
+}
+
+function MiEstatus({ jornada, plan, metaMin, activa, tramos, bloqueado, guardando, onCambiar }) {
   const tx = useTx();
+  // Reloj de 30 s para el resumen por estatus (el tramo actual corre aparte, por segundo)
+  const [ahora, setAhora] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => { if (!document.hidden) setAhora(Date.now()); }, 30000);
+    return () => clearInterval(id);
+  }, []);
   const { entradaMs, salidaMs, estatus } = jornada;
-  const enTurno = !['sin_reportar', 'vacaciones'].includes(estatus);
   const visible = estatusVisible(jornada, plan);
   const delSupervisor = ['proyecto', 'vacaciones'].includes(visible);
+  const terminada = Boolean(entradaMs && salidaMs);
+  const ultimo = tramos[tramos.length - 1];
+  const desdeActual = ultimo && !terminada && estatus !== 'vacaciones' ? ultimo.desdeMs : null;
+  const resumen = tiempoPorActividad(tramos, salidaMs || ahora);
+  const max = Math.max(1, ...resumen.map((r) => r.ms));
+  const horas = (ms) => minutosTexto(Math.round(ms / 60000));
+  const terminar = () => {
+    if (window.confirm(tx('¿Terminar tu jornada de hoy? Se registrará tu hora de salida.', 'End your shift for today? Your clock-out time will be recorded.'))) onCambiar('Terminar jornada');
+  };
   return (
     <Box sx={panelSx}>
       <Box sx={{ px: 2, pt: 1.5, pb: 1.25, borderBottom: `1px solid ${C.track}` }}>
@@ -146,49 +190,73 @@ function MiEstatus({ jornada, plan, metaMin, activa, bloqueado, guardando, onCam
         </Stack>
         <Reloj desde={entradaMs} hasta={salidaMs} metaMin={metaMin} />
       </Box>
-      <Box sx={{ px: 1.25, py: 1.25, flex: 1, minHeight: 0, overflow: 'auto' }}>
-        <Typography sx={{ px: 0.75, pb: 0.75, fontSize: '0.7rem', color: bloqueado ? '#B45309' : C.muted }}>
-          {bloqueado
-            ? tx('Concluye tu onsite para cambiar de estatus.', 'Complete your onsite to change status.')
-            : enTurno ? tx('Elige qué estás haciendo', 'Choose what you are doing') : entradaMs ? tx('Elige un estatus para reanudar', 'Choose a status to resume') : tx('Elige un estatus para registrar tu entrada', 'Choose a status to clock in')}
-        </Typography>
+      <Box sx={{ px: 2, py: 1.25, flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
         {delSupervisor && (
-          <Box sx={{ px: 1, py: 0.75, mb: 0.75, borderRadius: 1.5, border: `1px solid ${ESTATUS_ISM[visible].color}`, bgcolor: ESTATUS_ISM[visible].bg }}>
+          <Box sx={{ px: 1, py: 0.75, borderRadius: 1.5, border: `1px solid ${ESTATUS_ISM[visible].color}`, bgcolor: ESTATUS_ISM[visible].bg }}>
             <Typography sx={{ fontSize: '0.78rem', fontWeight: 700, color: ESTATUS_ISM[visible].color }}>{tx(ESTATUS_ISM[visible].label, ESTATUS_ISM[visible].en)}</Typography>
             <Typography sx={{ fontSize: '0.68rem', color: C.muted }}>{tx('Lo asigna tu supervisor', 'Set by your supervisor')}</Typography>
           </Box>
         )}
-        <Stack spacing={0.4}>
-          {ACTIVIDADES.map(([nombre, grupo]) => {
-            const s = ESTATUS_ISM[grupo];
-            const elegida = activa === nombre;
-            return (
-              <Box
-                key={nombre} component="button" type="button" aria-pressed={elegida}
-                disabled={bloqueado || Boolean(guardando) || elegida} onClick={() => onCambiar(nombre)}
-                sx={{
-                  display: 'flex', alignItems: 'center', gap: 1, width: '100%', minHeight: { xs: 40, lg: 30 }, px: 1, borderRadius: 1.5, font: 'inherit', textAlign: 'left', cursor: 'pointer',
-                  border: `1px solid ${elegida ? s.color : 'transparent'}`, bgcolor: elegida ? s.bg : 'transparent', color: elegida ? s.color : C.secondary,
-                  fontSize: '0.78rem', fontWeight: elegida ? 700 : 500,
-                  '&:hover:not(:disabled)': { bgcolor: C.soft, borderColor: C.border },
-                  '&:disabled': { cursor: 'default', opacity: elegida ? 1 : 0.5 },
-                }}
-              >
-                <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: s.color, flexShrink: 0 }} />
-                <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{nombre}</Box>
-                {guardando === nombre && <CircularProgress size={12} color="inherit" />}
-                {elegida && <CheckCircleOutlined sx={{ fontSize: 15 }} />}
-              </Box>
-            );
-          })}
-        </Stack>
+        <Box>
+          <Etiqueta>{tx('Mi estatus', 'My status')}</Etiqueta>
+          <Select
+            fullWidth size="small" displayEmpty value={activa || ''} disabled={bloqueado || Boolean(guardando)}
+            onChange={(e) => onCambiar(e.target.value)}
+            renderValue={(v) => {
+              if (!v) return <Box component="span" sx={{ color: C.muted }}>{terminada ? tx('Elige un estatus para reanudar', 'Choose a status to resume') : tx('Elige un estatus para registrar tu entrada', 'Choose a status to clock in')}</Box>;
+              const g = ACTIVIDADES.find(([n]) => n === v)?.[1];
+              return (
+                <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                  <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: ESTATUS_ISM[g]?.color || C.muted, flexShrink: 0 }} />
+                  <span>{v}</span>
+                  {guardando && <CircularProgress size={12} />}
+                </Stack>
+              );
+            }}
+            sx={{ mt: 0.5, fontSize: '0.82rem', fontWeight: 600, bgcolor: '#FFFFFF', '& .MuiSelect-select': { py: 0.85 } }}
+          >
+            {ACTIVIDADES.map(([nombre, grupo]) => (
+              <MenuItem key={nombre} value={nombre} sx={{ fontSize: '0.8rem', gap: 1 }}>
+                <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: ESTATUS_ISM[grupo].color, flexShrink: 0 }} />
+                {nombre}
+              </MenuItem>
+            ))}
+          </Select>
+          {bloqueado && <Typography sx={{ mt: 0.5, fontSize: '0.7rem', color: '#B45309' }}>{tx('Concluye tu onsite para cambiar de estatus.', 'Complete your onsite to change status.')}</Typography>}
+        </Box>
+        {desdeActual && activa && (
+          <Stack direction="row" sx={{ alignItems: 'baseline', justifyContent: 'space-between' }}>
+            <Typography sx={{ fontSize: '0.74rem', color: C.muted }}>{tx('En este estatus', 'In this status')}</Typography>
+            <Transcurrido desde={desdeActual} sx={{ fontSize: '0.95rem', color: C.text }} />
+          </Stack>
+        )}
+        <Box>
+          <Etiqueta>{tx('Hoy por estatus', 'Today by status')}</Etiqueta>
+          {resumen.length === 0 ? (
+            <Typography sx={{ fontSize: '0.74rem', color: C.faint, mt: 0.5 }}>{tx('Aún sin registros hoy.', 'No records yet today.')}</Typography>
+          ) : (
+            <Stack spacing={0.75} sx={{ mt: 0.75 }}>
+              {resumen.map((r) => (
+                <Box key={r.nombre}>
+                  <Stack direction="row" sx={{ justifyContent: 'space-between', fontSize: '0.73rem' }}>
+                    <Typography noWrap sx={{ fontSize: '0.73rem', color: C.secondary, fontWeight: r.nombre === activa ? 700 : 500 }}>{r.nombre}</Typography>
+                    <Typography sx={{ fontSize: '0.73rem', fontWeight: 700, color: C.text, flexShrink: 0, ml: 1 }}>{horas(r.ms)}</Typography>
+                  </Stack>
+                  <Box sx={{ height: 4, borderRadius: 2, bgcolor: C.track, overflow: 'hidden', mt: 0.3 }}>
+                    <Box sx={{ width: `${(r.ms / max) * 100}%`, height: '100%', bgcolor: ESTATUS_ISM[r.grupo]?.color || C.muted }} />
+                  </Box>
+                </Box>
+              ))}
+            </Stack>
+          )}
+        </Box>
       </Box>
-      <Box sx={{ px: 1.5, pb: 1.5 }}>
+      <Box sx={{ px: 2, pb: 1.5 }}>
         <Button
-          fullWidth size="small" variant="outlined" disabled={!enTurno || bloqueado || Boolean(guardando)} onClick={() => onCambiar('Offline')}
+          fullWidth size="small" variant="outlined" disabled={!entradaMs || terminada || bloqueado || Boolean(guardando)} onClick={terminar}
           sx={{ height: 32, textTransform: 'none', fontWeight: 700, fontSize: '0.76rem', color: C.redText, borderColor: '#F3C6C6', '&:hover': { borderColor: C.red, bgcolor: '#FEF2F2' } }}
         >
-          {tx('Offline · terminar jornada', 'Offline · end shift')}
+          {terminada ? tx(`Jornada terminada · ${horaDe(salidaMs)}`, `Shift ended · ${horaDe(salidaMs)}`) : tx('Terminar jornada', 'End shift')}
         </Button>
       </Box>
     </Box>
@@ -476,7 +544,7 @@ export default function IsmMesaDashboardPage() {
     try {
       await api.patch(`/usuarios/${getUsuarioId()}/estatus-actividad`, { estatus });
       await cargar(true);
-      setMensaje({ tipo: 'success', texto: tx(`Estatus actualizado: ${estatus}`, `Status updated: ${estatus}`) });
+      setMensaje({ tipo: 'success', texto: estatus === 'Terminar jornada' ? tx('Jornada terminada. Se registró tu hora de salida.', 'Shift ended. Your clock-out time was recorded.') : tx(`Estatus actualizado: ${estatus}`, `Status updated: ${estatus}`) });
     } catch (err) {
       setMensaje({ tipo: 'error', texto: err.response?.data?.message || tx('No fue posible cambiar tu estatus.', 'Could not change your status.') });
     } finally {
@@ -557,15 +625,16 @@ export default function IsmMesaDashboardPage() {
               />
             </Box>
 
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '250px minmax(0, 1fr)', xl: '280px minmax(0, 1fr)' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
-              <MiEstatus
-                jornada={jornada} plan={datos.plan} metaMin={datos.jornadaMinutos} activa={activa} guardando={cambiando} onCambiar={cambiarEstatus}
-                bloqueado={enCurso.length > 0 && jornada.estatus === 'campo'}
-              />
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, minHeight: 0, order: { xs: -1, lg: 0 } }}>
+            {/* Incidentes a la izquierda; Mi jornada (estatus, horas y Terminar jornada) a la derecha */}
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 270px', xl: 'minmax(0, 1fr) 300px' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, minHeight: 0 }}>
                 <OnsiteActual incidente={actual} guardando={guardando} onIniciar={(i) => guardarIncidente(i, 'EN ATENCION')} onAbrir={setDetalle} />
                 <Tabla abiertos={abiertos} cerrados={cerrados} cola={datos.cola} onVer={setDetalle} />
               </Box>
+              <MiEstatus
+                jornada={jornada} plan={datos.plan} metaMin={datos.jornadaMinutos} activa={activa} tramos={datos.tramos || []}
+                guardando={cambiando} onCambiar={cambiarEstatus} bloqueado={enCurso.length > 0 && jornada.estatus === 'campo'}
+              />
             </Box>
           </>
         )}

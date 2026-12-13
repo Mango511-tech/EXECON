@@ -133,7 +133,8 @@ router.get('/hoy', soloSupervision, async (req, res) => {
           ing.trabaja_hoy AS "trabajaHoy",
           CASE
             WHEN pe.tipo = 'VACACIONES' THEN 'vacaciones'
-            WHEN rj.hora_entrada IS NOT NULL AND rj.estatus = 'sin_reportar' THEN 'terminada'
+            WHEN rj.hora_salida IS NOT NULL AND rj.estatus = 'sin_reportar' THEN 'terminada'
+            WHEN rj.hora_entrada IS NOT NULL AND rj.estatus = 'sin_reportar' THEN 'offline'
             WHEN rj.estatus IS NULL AND pe.tipo = 'PROYECTO' THEN 'proyecto'
             ELSE COALESCE(rj.estatus, 'sin_reportar')
           END AS estatus,
@@ -371,6 +372,7 @@ router.get('/hoy', soloSupervision, async (req, res) => {
       sin_reportar: 0,
       vacaciones: 0,
       terminada: 0,
+      offline: 0,
     };
     personal.rows.forEach((r) => {
       if (r.estatus in resumen) resumen[r.estatus] += 1;
@@ -846,7 +848,8 @@ router.get('/ism-ahora', conDistribuidor, async (req, res) => {
         CROSS JOIN LATERAL (
           SELECT CASE
             WHEN pe.tipo = 'VACACIONES' THEN 'vacaciones'
-            WHEN rj.hora_entrada IS NOT NULL AND rj.estatus = 'sin_reportar' THEN 'terminada'
+            WHEN rj.hora_salida IS NOT NULL AND rj.estatus = 'sin_reportar' THEN 'terminada'
+            WHEN rj.hora_entrada IS NOT NULL AND rj.estatus = 'sin_reportar' THEN 'offline'
             WHEN rj.estatus IS NULL AND pe.tipo = 'PROYECTO' THEN 'proyecto'
             ELSE COALESCE(rj.estatus, 'sin_reportar')
           END AS estatus

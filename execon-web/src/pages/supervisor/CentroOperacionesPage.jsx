@@ -40,6 +40,7 @@ const ESTATUS = {
   proyecto: { label: 'En proyecto', color: C.purple, bg: '#EFECFA' },
   comida: { label: 'En comida', color: C.orangeDark, bg: '#FDF3E3' },
   sin_reportar: { label: 'Sin reportar', color: C.red, bg: '#FDECEC' },
+  offline: { label: 'Fuera de línea', color: '#64748B', bg: '#EEF1F5' },
   terminada: { label: 'Jornada terminada', color: C.faint, bg: C.track },
   vacaciones: { label: 'Vacaciones', color: C.muted, bg: C.track },
 };
