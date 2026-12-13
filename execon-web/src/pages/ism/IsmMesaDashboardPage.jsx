@@ -48,8 +48,18 @@ const ACTIVIDADES = [
   ['Idle', 'mesa'],
   ['Offline', 'offline'],
 ];
+// Ingeniero de campo (ICM). Proyecto y vacaciones también los pone el supervisor.
+const ACTIVIDADES_ICM = [
+  ['En campo', 'campo'],
+  ['En traslado', 'campo'],
+  ['Comida', 'comida'],
+  ['Break', 'comida'],
+  ['Offline', 'offline'],
+];
+const TODAS = [...ACTIVIDADES, ...ACTIVIDADES_ICM];
 // El sistema también cambia el estatus (al asignar o concluir) y guarda otra etiqueta
 const ACTIVIDAD_POR_ESTATUS = { mesa: 'Available', campo: 'Asistencia en campo', comida: 'Lunch' };
+const ACTIVIDAD_POR_ESTATUS_ICM = { campo: 'En campo', comida: 'Comida' };
 // Sin la columna actividad (antes de la migración 009) el historial solo trae el estatus de la BD
 
 const panelSx = { ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, overflow: 'hidden' };
@@ -73,13 +83,15 @@ function estatusVisible({ estatus, entradaMs, salidaMs }, plan) {
   return plan === 'PROYECTO' ? 'proyecto' : estatus;
 }
 
-function getUsuarioId() {
+function getUsuario() {
   try {
-    return JSON.parse(sessionStorage.getItem('execon_usuario') || 'null')?.id;
+    return JSON.parse(sessionStorage.getItem('execon_usuario') || 'null') || {};
   } catch {
-    return null;
+    return {};
   }
 }
+const getUsuarioId = () => getUsuario().id;
+const esPerfilIcm = () => String(getUsuario().rol || '').trim().toLowerCase() === 'icm';
 
 // Reloj aislado: solo este texto se redibuja cada segundo
 const Reloj = memo(function Reloj({ desde, hasta, metaMin }) {
@@ -137,13 +149,13 @@ function tiempoPorActividad(tramos, finMs) {
     if (t.estatus === 'sin_reportar' && t.actividad !== 'Offline') return; // jornada terminada
     const fin = tramos[k + 1]?.desdeMs ?? finMs;
     const ms = Math.max(0, fin - t.desdeMs);
-    const grupo = ACTIVIDADES.find(([n]) => n === nombre)?.[1] || t.estatus;
+    const grupo = TODAS.find(([n]) => n === nombre)?.[1] || t.estatus;
     total.set(nombre, { nombre, grupo, ms: (total.get(nombre)?.ms || 0) + ms });
   });
   return [...total.values()].sort((a, b) => b.ms - a.ms);
 }
 
-function MiEstatus({ jornada, plan, metaMin, activa, tramos, bloqueado, guardando, onCambiar }) {
+function MiEstatus({ jornada, plan, metaMin, activa, opciones, tramos, bloqueado, guardando, onCambiar }) {
   const tx = useTx();
   // Reloj de 30 s para el resumen por estatus (el tramo actual corre aparte, por segundo)
   const [ahora, setAhora] = useState(() => Date.now());
@@ -188,7 +200,7 @@ function MiEstatus({ jornada, plan, metaMin, activa, tramos, bloqueado, guardand
             onChange={(e) => onCambiar(e.target.value)}
             renderValue={(v) => {
               if (!v) return <Box component="span" sx={{ color: C.muted }}>{terminada ? tx('Elige un estatus para reanudar', 'Choose a status to resume') : tx('Elige un estatus para registrar tu entrada', 'Choose a status to clock in')}</Box>;
-              const g = ACTIVIDADES.find(([n]) => n === v)?.[1];
+              const g = TODAS.find(([n]) => n === v)?.[1];
               return (
                 <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                   <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: ESTATUS_ISM[g]?.color || C.muted, flexShrink: 0 }} />
@@ -199,7 +211,7 @@ function MiEstatus({ jornada, plan, metaMin, activa, tramos, bloqueado, guardand
             }}
             sx={{ mt: 0.5, fontSize: '0.82rem', fontWeight: 600, bgcolor: '#FFFFFF', '& .MuiSelect-select': { py: 0.85 } }}
           >
-            {ACTIVIDADES.map(([nombre, grupo]) => (
+            {opciones.map(([nombre, grupo]) => (
               <MenuItem key={nombre} value={nombre} sx={{ fontSize: '0.8rem', gap: 1 }}>
                 <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: ESTATUS_ISM[grupo].color, flexShrink: 0 }} />
                 {nombre}
@@ -247,7 +259,20 @@ function MiEstatus({ jornada, plan, metaMin, activa, tramos, bloqueado, guardand
   );
 }
 
-function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
+// Persona con su estatus de hoy (quién apoya desde Mesa, o el ICM en sitio)
+function Persona({ etiqueta, nombre, estatus }) {
+  const ini = String(nombre || '?').split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  return (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mt: 1, px: 1, py: 0.6, bgcolor: C.soft, borderRadius: 1.5, width: 'fit-content', maxWidth: '100%' }}>
+      <Box sx={{ width: 24, height: 24, borderRadius: '50%', bgcolor: C.purple, color: '#FFFFFF', fontSize: '0.62rem', fontWeight: 800, display: 'grid', placeItems: 'center', flexShrink: 0 }}>{ini}</Box>
+      <Typography noWrap sx={{ fontSize: '0.76rem', color: C.secondary }}>
+        <Box component="span" sx={{ fontWeight: 700, color: C.text }}>{etiqueta}</Box> {nombre}{estatus ? ` · ${estatus}` : ''}
+      </Typography>
+    </Stack>
+  );
+}
+
+function OnsiteActual({ incidente, esIcm, guardando, onIniciar, onAbrir }) {
   const tx = useTx();
   if (!incidente) {
     return (
@@ -258,13 +283,14 @@ function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
     );
   }
   const i = incidente;
-  const nuevo = porIniciar(i);
+  const apoyo = i.miRol === 'apoyo';
+  const nuevo = !apoyo && porIniciar(i);
   return (
     <Box sx={{ ...cardSx, flexShrink: 0, px: 2, py: 1.5, borderLeft: `4px solid ${(PRIORIDAD[i.prioridad] || PRIORIDAD.P3).color}` }}>
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Etiqueta color={nuevo ? C.orangeDark : C.purple}>{nuevo ? tx('Por aceptar', 'To accept') : tx('Tarea en curso', 'Task in progress')}</Etiqueta>
+            <Etiqueta color={nuevo ? C.orangeDark : C.purple}>{apoyo ? tx('Incidente que apoyas', 'Incident you support') : nuevo ? tx('Por aceptar', 'To accept') : tx('Tarea en curso', 'Task in progress')}</Etiqueta>
             <Typography sx={{ fontFamily: MONO, fontSize: '0.84rem', fontWeight: 800, color: C.blue }}>{i.folio}</Typography>
             <ChipPrioridad prioridad={i.prioridad} />
           </Stack>
@@ -273,13 +299,17 @@ function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
             <PlaceOutlined sx={{ fontSize: 15 }} />
             <Typography noWrap sx={{ fontSize: '0.76rem', color: C.secondary }}>{[ubicacionDe(i, tx), i.cliente].filter(Boolean).join(' · ')}</Typography>
           </Stack>
+          {apoyo && <Persona etiqueta={tx('ICM en sitio:', 'Field engineer:')} nombre={i.ingeniero || tx('Sin asignar', 'Unassigned')} estatus={i.ingenieroEstatus} />}
+          {!apoyo && esIcm && i.mesaApoyo && <Persona etiqueta={tx('Te apoya en mesa:', 'Desk support:')} nombre={i.mesaApoyo} estatus={i.mesaApoyoEstatus} />}
         </Box>
         <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
           <Box sx={{ textAlign: { sm: 'right' } }}>
-            <Etiqueta>{nuevo ? tx('Abierto', 'Open') : tx('En atención', 'In progress')}</Etiqueta>
-            <Typography sx={{ fontSize: '1.05rem', fontWeight: 800, color: C.text, whiteSpace: 'nowrap' }}>{minutosTexto(nuevo ? i.minutosAbierto : i.minutosAtencion)}</Typography>
+            <Etiqueta>{nuevo ? tx('Abierto', 'Open') : esIcm ? tx('En sitio', 'On site') : tx('En atención', 'In progress')}</Etiqueta>
+            <Typography sx={{ fontSize: '1.05rem', fontWeight: 800, color: C.text, whiteSpace: 'nowrap' }}>{minutosTexto(nuevo || (apoyo && porIniciar(i)) ? i.minutosAbierto : i.minutosAtencion)}</Typography>
           </Box>
-          {nuevo ? (
+          {apoyo ? (
+            <Button variant="outlined" onClick={() => onAbrir(i)} sx={{ textTransform: 'none', fontWeight: 700, color: C.navy, borderColor: C.border }}>{tx('Ver detalle', 'View details')}</Button>
+          ) : nuevo ? (
             <Button variant="contained" disableElevation disabled={guardando} startIcon={<PlayArrowOutlined />} onClick={() => onIniciar(i)} sx={botonSx}>{tx('Aceptar', 'Accept')}</Button>
           ) : (
             <Button variant="contained" disableElevation startIcon={<CheckCircleOutlined />} onClick={() => onAbrir(i)} sx={concluirSx}>{tx('Concluir', 'Complete')}</Button>
@@ -290,14 +320,25 @@ function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
   );
 }
 
-function Tabla({ abiertos, cola, onVer }) {
+function Tabla({ abiertos, apoyo, cola, esIcm, onVer }) {
   const tx = useTx();
-  const [vista, setVista] = useState('abiertos');
+  // Mesa: lo asignado (mientras no haya ICM), lo que apoya y la cola general. ICM: solo lo suyo.
   const vistas = [
     ['abiertos', tx('Abiertas', 'Open'), abiertos, tx('No tienes incidentes asignados.', 'You have no assigned incidents.')],
-    ['cola', tx('Cola general', 'All open'), cola, tx('No hay más incidentes abiertos.', 'No other open incidents.')],
+    ...(esIcm ? [] : [
+      ['apoyo', tx('Que apoyo', 'Supporting'), apoyo, tx('No estás apoyando incidentes.', 'You are not supporting incidents.')],
+      ['cola', tx('Cola general', 'All open'), cola, tx('No hay más incidentes abiertos.', 'No other open incidents.')],
+    ]),
   ];
+  const [elegida, setVista] = useState(null);
+  const vista = elegida || (!abiertos.length && apoyo.length ? 'apoyo' : 'abiertos');
   const [, , filas, vacio] = vistas.find(([k]) => k === vista);
+  const persona = (nombre, estatus) => (
+    <>
+      <Typography noWrap sx={{ fontSize: '0.77rem', color: nombre ? C.secondary : C.faint }}>{nombre || '—'}</Typography>
+      {nombre && estatus && <Typography noWrap sx={{ fontSize: '0.67rem', color: C.muted }}>{estatus}</Typography>}
+    </>
+  );
   const historial = false; // el histórico está en Mis tareas (menú)
   const ancho = { display: { xs: 'none', md: 'table-cell' } };
   const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: 1.25, py: 0.8, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
@@ -305,7 +346,7 @@ function Tabla({ abiertos, cola, onVer }) {
   return (
     <Box sx={{ ...panelSx, flex: 1 }}>
       <Stack direction="row" useFlexGap sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', gap: 1 }}>
-        <Titulo sub={vista === 'cola' ? tx('Solo consulta', 'Read only') : tx('Clic para ver el detalle', 'Click for details')}>{tx('Mis tareas', 'My tasks')}</Titulo>
+        <Titulo sub={vista === 'cola' ? tx('Solo consulta', 'Read only') : esIcm ? tx('Solo las que te asignaron', 'Only the ones assigned to you') : tx('Clic para ver el detalle', 'Click for details')}>{vista === 'apoyo' ? tx('Incidentes que apoyo', 'Incidents I support') : tx('Mis tareas', 'My tasks')}</Titulo>
         <Box sx={{ flex: 1 }} />
         <Stack direction="row" sx={{ bgcolor: '#F1F4F8', borderRadius: 2, p: 0.4 }}>
           {vistas.map(([k, l, lista]) => (
@@ -322,10 +363,12 @@ function Tabla({ abiertos, cola, onVer }) {
             <tr>
               <Box component="th" sx={th}>{tx('Incidente', 'Incident')}</Box>
               <Box component="th" sx={th}>{tx('Tarea', 'Task')}</Box>
-              {vista === 'cola' && <Box component="th" sx={{ ...th, ...ancho }}>ISM/MESA</Box>}
+              {vista === 'cola' && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Ingeniero', 'Engineer')}</Box>}
+              {vista === 'apoyo' && <Box component="th" sx={{ ...th, ...ancho }}>{tx('ICM en sitio', 'Field engineer')}</Box>}
+              {esIcm && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Te apoya (Mesa)', 'Desk support')}</Box>}
               {historial && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Inicio', 'Start')}</Box>}
               {historial && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Fin', 'End')}</Box>}
-              {vista === 'abiertos' && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Estatus', 'Status')}</Box>}
+              {vista !== 'cola' && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Estatus', 'Status')}</Box>}
               <Box component="th" sx={th}>{historial ? tx('Duración', 'Duration') : tx('Abierto', 'Open')}</Box>
             </tr>
           </thead>
@@ -343,9 +386,11 @@ function Tabla({ abiertos, cola, onVer }) {
                   <Typography noWrap sx={{ fontSize: '0.69rem', color: C.muted }}>{[ubicacionDe(i, tx), i.cliente].filter(Boolean).join(' · ')}</Typography>
                 </Box>
                 {vista === 'cola' && <Box component="td" sx={{ ...td, ...ancho, maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis' }}>{i.ingeniero || tx('Sin asignar', 'Unassigned')}</Box>}
+                {vista === 'apoyo' && <Box component="td" sx={{ ...td, ...ancho, maxWidth: 170 }}>{persona(i.ingeniero, i.ingenieroEstatus)}</Box>}
+                {esIcm && <Box component="td" sx={{ ...td, ...ancho, maxWidth: 170 }}>{persona(i.mesaApoyo, i.mesaApoyoEstatus)}</Box>}
                 {historial && <Box component="td" sx={{ ...td, ...ancho }}>{fechaCorta(i.atencion)}</Box>}
                 {historial && <Box component="td" sx={{ ...td, ...ancho }}>{fechaCorta(i.finalizado)}</Box>}
-                {vista === 'abiertos' && (
+                {vista !== 'cola' && (
                   <Box component="td" sx={{ ...td, ...ancho }}>
                     {porIniciar(i) ? <Box component="span" sx={{ px: 1, py: 0.4, borderRadius: 999, bgcolor: '#FDF3E3', color: C.orangeDark, fontSize: '0.7rem', fontWeight: 600 }}>{tx('Por aceptar', 'To accept')}</Box> : <ChipEstatusInc estatus={i.estatus} />}
                   </Box>
@@ -397,7 +442,9 @@ export function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
           <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
             {dato(tx('Ubicación', 'Location'), ubicacionDe(i, tx))}
             {dato(tx('Cliente', 'Customer'), i.cliente)}
-            {mio ? dato(tx('Distribuidor de apoyo', 'Support distributor'), i.distribuidorApoyo) : dato('ISM/MESA', i.ingeniero || tx('Sin asignar', 'Unassigned'))}
+            {dato(tx('Ingeniero asignado', 'Assigned engineer'), i.ingeniero || tx('Sin asignar', 'Unassigned'))}
+            {dato(tx('Mesa de apoyo', 'Desk support'), i.mesaApoyo ? `${i.mesaApoyo}${i.mesaApoyoEstatus ? ` · ${i.mesaApoyoEstatus}` : ''}` : null)}
+            {dato(tx('Distribuidor de apoyo', 'Support distributor'), i.distribuidorApoyo)}
             {dato(tx('Creado por', 'Created by'), i.creadoPor)}
           </Box>
           <LineaTiempo incidente={i} />
@@ -550,11 +597,15 @@ export default function IsmMesaDashboardPage() {
     }
   };
 
-  const abiertos = (datos?.incidentes || []).filter((i) => i.estatus !== 'FINALIZADO');
+  const [esIcm] = useState(esPerfilIcm);
+  const opciones = esIcm ? ACTIVIDADES_ICM : ACTIVIDADES;
+  const abiertosTodos = (datos?.incidentes || []).filter((i) => i.estatus !== 'FINALIZADO');
+  const abiertos = abiertosTodos.filter((i) => i.miRol !== 'apoyo');
+  const apoyo = abiertosTodos.filter((i) => i.miRol === 'apoyo');
   const enCurso = abiertos.filter((i) => !porIniciar(i));
-  const actual = enCurso[0] || abiertos[0] || null;
+  const actual = enCurso[0] || abiertos[0] || apoyo.find((i) => !porIniciar(i)) || apoyo[0] || null;
   const jornada = datos?.jornada;
-  const activa = jornada && (ACTIVIDADES.some(([n]) => n === jornada.etiqueta) ? jornada.etiqueta : ACTIVIDAD_POR_ESTATUS[jornada.estatus]);
+  const activa = jornada && (opciones.some(([n]) => n === jornada.etiqueta) ? jornada.etiqueta : (esIcm ? ACTIVIDAD_POR_ESTATUS_ICM : ACTIVIDAD_POR_ESTATUS)[jornada.estatus]);
   const semana = datos?.semana || [];
   const hoy = semana[semana.length - 1] || {};
   const nuevos = abiertos.length - enCurso.length;
@@ -574,7 +625,9 @@ export default function IsmMesaDashboardPage() {
           <>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi label={tx('Asignadas a mí', 'Assigned to me')} value={abiertos.length} color={C.purple} />
-              <Kpi label={tx('En curso', 'In progress')} value={enCurso.length} color={C.blue} />
+              {esIcm
+                ? <Kpi label={tx('En curso', 'In progress')} value={enCurso.length} color={C.blue} />
+                : <Kpi label={tx('Que apoyo', 'Supporting')} value={apoyo.length} color={C.blue} />}
               <Kpi label={tx('Por aceptar', 'To accept')} value={nuevos} color={C.orangeDark} activo={nuevos > 0} />
               <Kpi
                 label={tx('Concluidas hoy', 'Completed today')} value={hoy.cerrados ?? 0} color={C.green}
@@ -585,12 +638,12 @@ export default function IsmMesaDashboardPage() {
             {/* Incidentes a la izquierda; Mi jornada (estatus, horas y Terminar jornada) a la derecha */}
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 270px', xl: 'minmax(0, 1fr) 300px' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, minHeight: 0 }}>
-                <OnsiteActual incidente={actual} guardando={guardando} onIniciar={(i) => guardarIncidente(i, 'EN ATENCION')} onAbrir={setDetalle} />
-                <Tabla abiertos={abiertos} cola={datos.cola} onVer={setDetalle} />
+                <OnsiteActual incidente={actual} esIcm={esIcm} guardando={guardando} onIniciar={(i) => guardarIncidente(i, 'EN ATENCION')} onAbrir={setDetalle} />
+                <Tabla abiertos={abiertos} apoyo={apoyo} cola={datos.cola} esIcm={esIcm} onVer={setDetalle} />
               </Box>
               <MiEstatus
-                jornada={jornada} plan={datos.plan} metaMin={datos.jornadaMinutos} activa={activa} tramos={datos.tramos || []}
-                guardando={cambiando} onCambiar={cambiarEstatus} bloqueado={enCurso.length > 0 && jornada.estatus === 'campo'}
+                jornada={jornada} plan={datos.plan} metaMin={datos.jornadaMinutos} activa={activa} opciones={opciones} tramos={datos.tramos || []}
+                guardando={cambiando} onCambiar={cambiarEstatus} bloqueado={!esIcm && enCurso.length > 0 && jornada.estatus === 'campo'}
               />
             </Box>
           </>
@@ -599,7 +652,7 @@ export default function IsmMesaDashboardPage() {
 
       {detalle && (
         <Detalle
-          key={detalle.id} incidente={detalle} mio={Boolean(datos?.incidentes.some((i) => i.id === detalle.id))}
+          key={detalle.id} incidente={detalle} mio={Boolean(datos?.incidentes.some((i) => i.id === detalle.id && i.miRol !== 'apoyo'))}
           guardando={guardando} onClose={() => setDetalle(null)} onGuardar={guardarIncidente}
         />
       )}

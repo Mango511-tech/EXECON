@@ -21,6 +21,10 @@ const ACTIVIDADES = {
   'Lunch': 'comida',
   'Break': 'comida',
   'Asistencia en campo': 'campo',
+  // Ingeniero de campo (ICM)
+  'En campo': 'campo',
+  'En traslado': 'campo',
+  'Comida': 'comida',
   'Atención Grupos de Whatsapp': 'mesa',
   'Atención Correo': 'mesa',
   'Atendiendo Backlog': 'mesa',

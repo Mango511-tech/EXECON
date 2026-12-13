@@ -37,12 +37,14 @@ const ROLES = [
   { value: 'supervisor', label: 'Supervisor', color: C.blue, bg: '#E8F1FB' },
   { value: 'distribuidor', label: 'Distribuidor', color: C.greenText, bg: '#E7F7EF' },
   { value: 'ISM/MESA', label: 'Mesa', color: C.purple, bg: '#EFECFA' },
+  { value: 'ICM', label: 'ICM (campo)', color: C.orangeDark, bg: '#FDF3E3' },
 ];
 const FILTROS = [
   ['todos', 'Todos', () => true],
   ['supervisores', 'Supervisores', (u) => ['admin', 'supervisor'].includes(u.rol)],
   ['distribuidores', 'Distribuidores', (u) => u.rol === 'distribuidor'],
-  ['ism', 'ISM/MESA', (u) => u.rol === 'ISM/MESA'],
+  ['ism', 'Mesa', (u) => u.rol === 'ISM/MESA'],
+  ['icm', 'ICM', (u) => u.rol === 'ICM'],
   ['inactivos', 'Inactivos', (u) => !u.activo],
 ];
 const ORDEN_ESTATUS = ['mesa', 'campo', 'proyecto', 'comida', 'offline', 'sin_reportar', 'terminada', 'vacaciones'];
@@ -65,6 +67,7 @@ function normalizarRol(rol) {
     ismmesa: 'ISM/MESA',
     ism_mesa: 'ISM/MESA',
     'ism/mesa': 'ISM/MESA',
+    icm: 'ICM',
   };
   return equivalencias[valor] || valor;
 }
@@ -417,7 +420,7 @@ export default function UserManagementPage() {
                           <Box component="td" sx={{ ...tdSx, color: C.secondary, width: '100%', maxWidth: 0, minWidth: 110, overflow: 'hidden', textOverflow: 'ellipsis' }} title={u.correo}>{u.correo}</Box>
                           <Box component="td" sx={tdSx}><ChipRol rol={u.rol} /></Box>
                           <Box component="td" sx={tdSx}><ChipCuenta activo={u.activo} /></Box>
-                          <Box component="td" sx={tdSx}><EstatusAhora estatus={u.rol === 'ISM/MESA' && u.activo ? estatus?.[u.id] : null} /></Box>
+                          <Box component="td" sx={tdSx}><EstatusAhora estatus={['ISM/MESA', 'ICM'].includes(u.rol) && u.activo ? estatus?.[u.id] : null} /></Box>
                           <Box component="td" sx={{ ...tdSx, px: 0.75, textAlign: 'right' }}>
                             <IconButton size="small" title="Editar" onClick={() => setFormulario({ usuario: u })}><EditOutlined sx={{ fontSize: 16 }} /></IconButton>
                           </Box>

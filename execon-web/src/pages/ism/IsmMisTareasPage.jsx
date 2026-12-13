@@ -16,6 +16,8 @@ const hoyIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const fechaHora = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11, 16)}` : '—');
+// Quién más estuvo: el ICM apoyado (si apoyé) o quien me apoyó desde Mesa; si no, el distribuidor de apoyo.
+const apoyoDe = (i) => (i.miRol === 'apoyo' ? i.ingeniero : i.mesaApoyo) || i.distribuidorApoyo;
 const campoFecha = { '& .MuiOutlinedInput-root': { height: 30, fontSize: '0.78rem', bgcolor: '#FFFFFF' }, width: 150 };
 
 /* Mis tareas: histórico de las tareas que concluí, por fecha o rango (hoy por defecto). */
@@ -54,8 +56,8 @@ export default function IsmMisTareasPage() {
     const notas = (i) => String(i.descripcion || '').split(MARCA_NOTA).slice(1).map((n) => n.trim()).join(' | ');
     descargarExcel(
       `mis_tareas_${desde}_${hasta}.xlsx`, 'Mis tareas',
-      ['Incidente', 'Tarea', 'Prioridad', 'Resumen', 'Cliente', 'Sitio', 'Distribuidor de apoyo', 'Inicio de atención', 'Fin', 'Duración (min)', 'Cause code', 'Retroalimentación'],
-      filas.map((i) => [i.folio, i.task ? Number(i.task) || i.task : '', i.prioridad, i.resumen, i.cliente || '', i.sitio || '', i.distribuidorApoyo || '', fechaHora(i.atencion), fechaHora(i.finalizado), i.duracionMin ?? '', i.causeCode || '', notas(i)]),
+      ['Incidente', 'Tarea', 'Prioridad', 'Resumen', 'Cliente', 'Sitio', 'Ingeniero asignado', 'Mesa de apoyo', 'Distribuidor de apoyo', 'Inicio de atención', 'Fin', 'Duración (min)', 'Cause code', 'Retroalimentación'],
+      filas.map((i) => [i.folio, i.task ? Number(i.task) || i.task : '', i.prioridad, i.resumen, i.cliente || '', i.sitio || '', i.ingeniero || '', i.mesaApoyo || '', i.distribuidorApoyo || '', fechaHora(i.atencion), fechaHora(i.finalizado), i.duracionMin ?? '', i.causeCode || '', notas(i)]),
     );
   };
 
@@ -111,7 +113,7 @@ export default function IsmMisTareasPage() {
                       <Box component="td" sx={{ ...td, width: '100%', maxWidth: 0 }}>
                         <Typography noWrap sx={{ fontSize: '0.77rem', color: C.secondary }}>{[i.cliente, ubicacionDe(i, tx)].filter(Boolean).join(' · ')}</Typography>
                       </Box>
-                      <Box component="td" sx={{ ...td, color: i.distribuidorApoyo ? C.secondary : C.faint }}>{i.distribuidorApoyo || '—'}</Box>
+                      <Box component="td" sx={{ ...td, color: apoyoDe(i) ? C.secondary : C.faint }}>{apoyoDe(i) || '—'}</Box>
                       <Box component="td" sx={td}>{fechaHora(i.atencion)}</Box>
                       <Box component="td" sx={td}>{fechaHora(i.finalizado)}</Box>
                       <Box component="td" sx={{ ...td, fontWeight: 700, color: C.text }}>{i.duracionMin != null ? minutosTexto(i.duracionMin) : '—'}</Box>

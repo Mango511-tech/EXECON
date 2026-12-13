@@ -4,6 +4,7 @@ const verificarToken = require('../middleware/auth');
 const { permitirRoles } = require('../middleware/auth');
 const { ACTIVIDADES } = require('../db/jornada');
 const { sqlApoyo } = require('../db/apoyo');
+const { sqlMesa } = require('../db/mesa');
 const { SQL_TASK, SQL_CAUSE_CODE } = require('../db/ivanti');
 
 const router = express.Router();
@@ -11,7 +12,7 @@ const JORNADA_MINUTOS = 9 * 60;
 
 /* GET /api/jornada/mia
    Entrada y estatus guardados en la BD: sobreviven a refrescar la página o cambiar de navegador. */
-router.get('/mia', verificarToken, permitirRoles('ISM/MESA', 'supervisor', 'admin', 'distribuidor'), async (req, res) => {
+router.get('/mia', verificarToken, permitirRoles('ISM/MESA', 'ICM', 'supervisor', 'admin', 'distribuidor'), async (req, res) => {
   try {
     const result = await pool.query(
       `SELECT estatus, estatus_actual AS etiqueta,
@@ -76,10 +77,11 @@ const FROM_INCIDENTE = `
     LEFT JOIN public.usuarios ism ON ism.id = i.id_ism_asignado
     LEFT JOIN public.usuarios cre ON cre.id = i.creado_por`;
 
-router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA'), async (req, res) => {
+router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA', 'ICM'), async (req, res) => {
   try {
     const yo = [req.usuario.id];
     const apoyo = await sqlApoyo();
+    const mesa = await sqlMesa();
     const [jornada, incidentes, cola, semana, tramos, posicion, turno, plan] = await Promise.all([
       pool.query(
         `SELECT estatus, estatus_actual AS etiqueta,
@@ -88,21 +90,23 @@ router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA'), async (req, res
            FROM public.registros_jornada
           WHERE id_ingeniero = $1 AND fecha = CURRENT_DATE`, yo),
       pool.query(
-        `${SQL_INCIDENTE}, ${apoyo.columnas} ${FROM_INCIDENTE} ${apoyo.join}
-          WHERE i.id_ism_asignado = $1
+        `${SQL_INCIDENTE}, ${apoyo.columnas}, ${mesa.columnas},
+                CASE WHEN i.id_ism_asignado = $1 THEN 'asignado' ELSE 'apoyo' END AS "miRol"
+           ${FROM_INCIDENTE} ${apoyo.join} ${mesa.join}
+          WHERE ${mesa.mio('$1')}
             AND (e.estatus <> 'FINALIZADO' OR COALESCE(i.finalizado_en, i.creado_en) >= CURRENT_DATE - 30)
           ORDER BY (e.estatus = 'FINALIZADO'), (i.inicio_atencion IS NULL), i.finalizado_en DESC NULLS LAST, i.prioridad, i.creado_en
           LIMIT 200`, yo),
       pool.query(
-        `${SQL_INCIDENTE} ${FROM_INCIDENTE}
-          WHERE e.estatus <> 'FINALIZADO' AND i.id_ism_asignado IS DISTINCT FROM $1
+        `${SQL_INCIDENTE}, ${mesa.columnas} ${FROM_INCIDENTE} ${mesa.join}
+          WHERE e.estatus <> 'FINALIZADO' AND NOT COALESCE(${mesa.mio('$1')}, FALSE)
           ORDER BY (e.estatus = 'EN ATENCION'), i.prioridad, i.creado_en
           LIMIT 200`, yo),
       pool.query(
         `SELECT TO_CHAR(d, 'YYYY-MM-DD') AS fecha, COUNT(i.id)::int AS cerrados, ROUND(AVG(i.duracion_minutos))::int AS duracion
            FROM generate_series(CURRENT_DATE - 6, CURRENT_DATE, INTERVAL '1 day') d
            LEFT JOIN public.incidentes i
-             ON i.id_ism_asignado = $1 AND UPPER(TRIM(i.estatus)) = 'FINALIZADO' AND i.finalizado_en::date = d::date
+             ON ${mesa.mio('$1')} AND UPPER(TRIM(i.estatus)) = 'FINALIZADO' AND i.finalizado_en::date = d::date
           GROUP BY d ORDER BY d`, yo),
       pool.query(
         // to_jsonb: la columna actividad (migración 009) puede no existir todavía
@@ -190,7 +194,7 @@ router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA'), async (req, res
 /* GET /api/jornada/mis-tareas?desde=YYYY-MM-DD&hasta=YYYY-MM-DD
    Histórico de mis tareas concluidas en un rango de fechas (por defecto, hoy). Máximo 92 días. */
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
-router.get('/mis-tareas', verificarToken, permitirRoles('ISM/MESA'), async (req, res) => {
+router.get('/mis-tareas', verificarToken, permitirRoles('ISM/MESA', 'ICM'), async (req, res) => {
   const desde = FECHA.test(String(req.query.desde || '')) ? req.query.desde : null;
   const hasta = FECHA.test(String(req.query.hasta || '')) ? req.query.hasta : desde;
   const dias = desde && hasta ? (Date.parse(hasta) - Date.parse(desde)) / 86400000 : 0;
@@ -199,9 +203,12 @@ router.get('/mis-tareas', verificarToken, permitirRoles('ISM/MESA'), async (req,
   }
   try {
     const apoyo = await sqlApoyo();
+    const mesa = await sqlMesa();
     const result = await pool.query(
-      `${SQL_INCIDENTE}, ${apoyo.columnas} ${FROM_INCIDENTE} ${apoyo.join}
-        WHERE i.id_ism_asignado = $1 AND e.estatus = 'FINALIZADO'
+      `${SQL_INCIDENTE}, ${apoyo.columnas}, ${mesa.columnas},
+              CASE WHEN i.id_ism_asignado = $1 THEN 'asignado' ELSE 'apoyo' END AS "miRol"
+         ${FROM_INCIDENTE} ${apoyo.join} ${mesa.join}
+        WHERE ${mesa.mio('$1')} AND e.estatus = 'FINALIZADO'
           AND i.finalizado_en::date BETWEEN COALESCE($2::date, CURRENT_DATE) AND COALESCE($3::date, CURRENT_DATE)
         ORDER BY i.finalizado_en DESC
         LIMIT 2000`,

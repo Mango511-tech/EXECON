@@ -20,6 +20,7 @@ function normalizarRol(rol) {
     ingeniero: 'ISM/MESA',
     ism_mesa: 'ISM/MESA',
     'ism/mesa': 'ISM/MESA',
+    icm: 'ICM',
   };
 
   return equivalencias[valor] || valor;

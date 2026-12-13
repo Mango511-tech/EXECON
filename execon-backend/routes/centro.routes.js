@@ -23,6 +23,7 @@
 const express = require('express');
 const pool = require('../db/pool');
 const { sqlApoyo } = require('../db/apoyo');
+const { sqlMesa } = require('../db/mesa');
 const { SQL_TASK } = require('../db/ivanti');
 const verificarToken = require('../middleware/auth');
 const { permitirRoles } = require('../middleware/auth');
@@ -35,7 +36,7 @@ const conDistribuidor = permitirRoles('admin', 'supervisor', 'distribuidor');
 const HORA_INICIO_EJE = 7;
 const HORA_FIN_EJE = 20;
 
-const ES_INGENIERO = `LOWER(TRIM(u.rol::text)) IN ('ism/mesa', 'ism_mesa', 'ingeniero', 'ism') AND u.activo = TRUE`;
+const ES_INGENIERO = `LOWER(TRIM(u.rol::text)) IN ('ism/mesa', 'ism_mesa', 'ingeniero', 'ism', 'icm') AND u.activo = TRUE`;
 
 // Ingenieros activos con su turno vigente hoy (si tienen).
 const CTE_INGENIEROS = `
@@ -598,6 +599,7 @@ router.get('/incidentes', conDistribuidor, async (req, res) => {
     const hayHistorial = historial.rows[0].existe;
 
     const apoyo = await sqlApoyo();
+    const mesa = await sqlMesa();
 
     const [resumen, semana, porHora, libres, lista, ocupados, mesaPorHora] = await Promise.all([
       /* ---------- Indicadores ---------- */
@@ -705,10 +707,12 @@ router.get('/incidentes', conDistribuidor, async (req, res) => {
           COALESCE(i.compania, i.cliente_nombre) AS cliente,
           TO_CHAR(i.inicio_atencion, 'YYYY-MM-DD"T"HH24:MI') AS atencion,
           TO_CHAR(i.finalizado_en, 'YYYY-MM-DD"T"HH24:MI') AS finalizado,
-          ${apoyo.columnas}
+          ${apoyo.columnas},
+          ${mesa.columnas}
         FROM inc
         JOIN public.incidentes i ON i.id = inc.id
         ${apoyo.join}
+        ${mesa.join}
         LEFT JOIN public.usuarios u ON u.id = inc.id_ism
         WHERE inc.estatus <> 'FINALIZADO' OR inc.cerrado::date = CURRENT_DATE
         ORDER BY

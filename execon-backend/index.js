@@ -28,6 +28,7 @@ const ROLES_PERMITIDOS = [
   'supervisor',
   'distribuidor',
   'ISM/MESA',
+  'ICM', // ingeniero de campo
 ];
 
 /* =========================================================
@@ -84,6 +85,7 @@ function normalizarRol(rol) {
     ism_mesa: 'ISM/MESA',
     ismmesa: 'ISM/MESA',
     'ism/mesa': 'ISM/MESA',
+    icm: 'ICM',
   };
 
   return equivalencias[valor] || valor;
@@ -94,7 +96,7 @@ function normalizarCorreo(correo) {
 }
 
 function esRolIngeniero(rol) {
-  return normalizarRol(rol) === 'ISM/MESA';
+  return ['ISM/MESA', 'ICM'].includes(normalizarRol(rol));
 }
 
 function esFechaISOValida(fecha) {
@@ -421,7 +423,7 @@ app.patch('/api/usuarios/:id/estatus', soloSupervision, async (request, response
 app.patch(
   '/api/usuarios/:id/estatus-actividad',
   verificarToken,
-  permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA'),
+  permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA', 'ICM'),
   async (request, response) => {
     try {
       const userId = Number(request.params.id);
@@ -430,11 +432,12 @@ app.patch(
       if (!Number.isInteger(userId) || userId <= 0) {
         return response.status(400).json({ success: false, message: 'Identificador de usuario inválido.' });
       }
-      // Un ISM/MESA solo puede cambiar su propio estatus
-      if (request.usuario.rol === 'ISM/MESA' && request.usuario.id !== userId) {
+      // Mesa e ICM solo pueden cambiar su propio estatus
+      const esIngeniero = ['ISM/MESA', 'ICM'].includes(request.usuario.rol);
+      if (esIngeniero && request.usuario.id !== userId) {
         return response.status(403).json({ success: false, message: 'Solo puedes cambiar tu propio estatus.' });
       }
-      if (request.usuario.rol === 'ISM/MESA' && ESTATUS_DE_SUPERVISOR.includes(leerEstatus(estatus).clave)) {
+      if (esIngeniero && ESTATUS_DE_SUPERVISOR.includes(leerEstatus(estatus).clave)) {
         return response.status(403).json({ success: false, message: 'Ese estatus lo asigna el supervisor.' });
       }
 
@@ -952,7 +955,20 @@ app.get('/api/ingenieros', conDistribuidor, async (request, response) => {
         vei.fecha,
         vei.actualizado_en AS "actualizadoEn"
       FROM vw_estatus_actual_ingenieros vei
-      ORDER BY vei.nombre_completo
+      UNION ALL
+      -- Ingenieros de campo (ICM): la vista solo trae a Mesa
+      SELECT u.id, u.nombre_completo, u.correo, u.rol,
+             COALESCE(uj.estatus, 'sin_reportar'), uj.id_sitio, uj.fecha, uj.actualizado_en
+        FROM usuarios u
+        LEFT JOIN LATERAL (
+          SELECT rj.estatus, rj.id_sitio, rj.fecha, rj.actualizado_en
+            FROM registros_jornada rj
+           WHERE rj.id_ingeniero = u.id
+           ORDER BY rj.fecha DESC, rj.actualizado_en DESC, rj.id DESC
+           LIMIT 1
+        ) uj ON TRUE
+       WHERE LOWER(TRIM(u.rol::text)) = 'icm' AND COALESCE(u.activo, TRUE) = TRUE
+      ORDER BY nombre
     `);
     response.json({ data: result.rows });
   } catch (error) {

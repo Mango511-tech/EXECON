@@ -73,7 +73,7 @@ const SEGMENTOS = [
 const esIsmMesa = (u) => {
   const rol = safeText(u?.rol).toUpperCase();
   if (rol.includes('SUPERVISOR') || rol.includes('ADMIN') || rol.includes('DISTRIBUIDOR')) return false;
-  return rol.includes('ISM') || rol.includes('MESA');
+  return rol.includes('ISM') || rol.includes('MESA') || rol === 'ICM';
 };
 
 // 94 -> "1 h 34", 45 -> "45" (la unidad va aparte)
@@ -361,6 +361,7 @@ function VistaHistorial({ onVer, onEditar, revision, puedeExportar }) {
     id: i.id, folio: i.folio, task: i.task, causeCode: i.causeCode, resumen: i.resumen, descripcion: i.descripcion, prioridad: i.prioridad,
     sitio: i.nombreSitio, cliente: i.cliente, ingeniero: i.ismMesa, idIsm: i.idIsmMesa, estatus: normalizarEstatus(i.estatus),
     idDistribuidorApoyo: i.idDistribuidorApoyo, distribuidorApoyo: i.distribuidorApoyo,
+    idMesaApoyo: i.idMesaApoyo, mesaApoyo: i.mesaApoyo, mesaApoyoEstatus: i.mesaApoyoEstatus,
     creado: i.fechaCreado, atencion: i.fechaAtencion, finalizado: i.fechaFinalizado,
   });
 

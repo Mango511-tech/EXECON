@@ -4,6 +4,7 @@ const verificarToken = require('../middleware/auth');
 const { permitirRoles } = require('../middleware/auth');
 const { setEstatusJornada } = require('../db/jornada');
 const { ES_DISTRIBUIDOR, hayColumnaApoyo, sqlApoyo, leerApoyo } = require('../db/apoyo');
+const { ES_MESA, hayColumnaMesa, sqlMesa, leerMesa, guardarMesa } = require('../db/mesa');
 const { listarDisponibilidad, motivoNoAsignable } = require('../db/disponibilidad');
 const { hayColumnasIvanti, SQL_TASK, SQL_CAUSE_CODE, SOLO_DIGITOS } = require('../db/ivanti');
 
@@ -63,6 +64,23 @@ router.get('/distribuidores', permitirRoles('admin', 'supervisor', 'distribuidor
 });
 
 /* =========================================================
+   GET /api/incidentes/mesa (para "Mesa de apoyo")
+   disponible = false mientras falte la migración 010.
+   ========================================================= */
+router.get('/mesa', permitirRoles('admin', 'supervisor', 'distribuidor'), async (req, res) => {
+  try {
+    const [disponible, result] = await Promise.all([
+      hayColumnaMesa(),
+      pool.query(`SELECT u.id, u.nombre_completo AS nombre FROM public.usuarios u WHERE ${ES_MESA} ORDER BY u.nombre_completo`),
+    ]);
+    return res.json({ success: true, disponible, data: result.rows });
+  } catch (error) {
+    console.error('Error al consultar Mesa de apoyo:', error);
+    return res.status(500).json({ success: false, message: 'No fue posible consultar la lista de Mesa.' });
+  }
+});
+
+/* =========================================================
    GET /api/incidentes/disponibilidad
    ISM/MESA con el motivo por el que no se les puede asignar (null = asignable).
    ========================================================= */
@@ -81,13 +99,14 @@ router.get('/disponibilidad', permitirRoles('admin', 'supervisor', 'distribuidor
    estatus de jornada y planeación). Las pantallas la consultan cada 10 s y
    solo recargan todo cuando cambia.
    ========================================================= */
-router.get('/cambios', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA'), async (req, res) => {
+router.get('/cambios', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA', 'ICM'), async (req, res) => {
   try {
     const { rows } = await pool.query(`
       SELECT md5(
         COALESCE((
           SELECT string_agg(
             i.id || ':' || COALESCE(i.estatus, '') || ':' || COALESCE(i.id_ism_asignado, 0) || ':' ||
+            COALESCE(to_jsonb(i) ->> 'id_mesa_apoyo', '') || ':' ||
             COALESCE(i.prioridad, '') || ':' || COALESCE(i.folio, '') || ':' || COALESCE(i.inicio_atencion::text, ''),
             ',' ORDER BY i.id)
           FROM public.incidentes i
@@ -108,9 +127,10 @@ router.get('/cambios', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM
 /* =========================================================
    1. GET /api/incidentes (LISTAR TODOS LOS INCIDENTES)
    ========================================================= */
-router.get('/', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA'), async (req, res) => {
+router.get('/', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA', 'ICM'), async (req, res) => {
   try {
     const apoyo = await sqlApoyo();
+    const mesa = await sqlMesa();
     const result = await pool.query(`
       SELECT 
         i.id,
@@ -142,11 +162,13 @@ router.get('/', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA')
         TO_CHAR(i.inicio_atencion, 'YYYY-MM-DD"T"HH24:MI') AS "fechaAtencion",
         TO_CHAR(i.finalizado_en, 'YYYY-MM-DD"T"HH24:MI') AS "fechaFinalizado",
         GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (COALESCE(i.inicio_atencion, i.finalizado_en, NOW()) - i.creado_en)) / 60))::int AS "demoraMin",
-        ${apoyo.columnas}
+        ${apoyo.columnas},
+        ${mesa.columnas}
       FROM public.incidentes i
       LEFT JOIN public.usuarios u ON u.id = i.id_ism_asignado
       LEFT JOIN public.usuarios sup ON sup.id = i.creado_por
       ${apoyo.join}
+      ${mesa.join}
       ORDER BY i.id DESC
     `);
 
@@ -197,6 +219,8 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
 
     const apoyo = await leerApoyo(req.body || {});
     if (apoyo.error) return res.status(apoyo.error.status).json(apoyo.error.body);
+    const mesa = await leerMesa(req.body || {});
+    if (mesa.error) return res.status(mesa.error.status).json(mesa.error.body);
 
     // 1. Obtener ID del agente ISM/MESA asignado
     let parsedIsmId = null;
@@ -270,6 +294,7 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
         ...(columnasIvanti ? [ivanti.task || null] : []),
       ]
     );
+    await guardarMesa(result.rows[0].id, mesa);
 
     return res.status(201).json({
       success: true,
@@ -288,7 +313,7 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
 /* =========================================================
    3. PUT /api/incidentes/:id (ASIGNAR / CONCLUIR INCIDENTE)
    ========================================================= */
-router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA'), async (req, res) => {
+router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MESA', 'ICM'), async (req, res) => {
   const incidenteId = Number(req.params.id);
   const body = req.body || {};
   const {
@@ -310,11 +335,12 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     return res.status(400).json({ success: false, message: 'ID de incidente inválido.' });
   }
 
-  const isIsm = req.usuario.rol === 'ISM/MESA';
+  // Mesa e ICM solo aceptan o concluyen lo que tienen asignado.
+  const isIsm = ['ISM/MESA', 'ICM'].includes(req.usuario.rol);
   const isDistributor = req.usuario.rol === 'distribuidor';
   if (
     isIsm &&
-    ['folio', 'task', 'resumen', 'nombreSitio', 'ubicacion', 'plaza', 'prioridad', 'compania', 'idDistribuidorApoyo'].some((field) =>
+    ['folio', 'task', 'resumen', 'nombreSitio', 'ubicacion', 'plaza', 'prioridad', 'compania', 'idDistribuidorApoyo', 'idMesaApoyo'].some((field) =>
       Object.prototype.hasOwnProperty.call(body, field)
     )
   ) {
@@ -399,6 +425,8 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
 
     const apoyo = await leerApoyo(body);
     if (apoyo.error) return res.status(apoyo.error.status).json(apoyo.error.body);
+    const mesa = await leerMesa(body);
+    if (mesa.error) return res.status(mesa.error.status).json(mesa.error.body);
 
     const ivanti = leerIvanti(body, { requerirFolio: false });
     if (ivanti.error) return res.status(400).json({ success: false, message: ivanti.error });
@@ -479,6 +507,8 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
       return res.status(404).json({ success: false, message: 'Incidente no encontrado.' });
     }
 
+    await guardarMesa(incidenteId, mesa);
+
     if (ivanti.tocaColumnas) {
       await pool.query(
         `UPDATE public.incidentes SET
@@ -493,18 +523,20 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     try {
       const fila = result.rows[0];
       if (estatusLimpio === 'EN ATENCION' && fila.id_ism_asignado) {
-        await setEstatusJornada(fila.id_ism_asignado, 'campo');
+        await setEstatusJornada(fila.id_ism_asignado, 'En campo');
       } else if (estatusLimpio === 'FINALIZADO' && fila.id_ism_asignado) {
         // Quien cierre el incidente (ISM, supervisor o distribuidor), el ISM regresa a mesa
         // si ya no tiene otro onsite en atención y seguía en campo.
         const sigue = await pool.query(
           `SELECT
              EXISTS (SELECT 1 FROM public.incidentes WHERE id_ism_asignado = $1 AND estatus = 'EN ATENCION') AS otro,
-             (SELECT estatus FROM public.registros_jornada WHERE id_ingeniero = $1 AND fecha = CURRENT_DATE) AS jornada`,
+             (SELECT estatus FROM public.registros_jornada WHERE id_ingeniero = $1 AND fecha = CURRENT_DATE) AS jornada,
+             (SELECT LOWER(TRIM(rol::text)) = 'icm' FROM public.usuarios WHERE id = $1) AS icm`,
           [fila.id_ism_asignado],
         );
-        const { otro, jornada } = sigue.rows[0];
-        if (!otro && jornada === 'campo') await setEstatusJornada(fila.id_ism_asignado, 'mesa');
+        const { otro, jornada, icm } = sigue.rows[0];
+        // El ICM sigue en campo (él elige En traslado, Comida…); Mesa regresa a mesa.
+        if (!otro && jornada === 'campo' && !icm) await setEstatusJornada(fila.id_ism_asignado, 'mesa');
       }
     } catch (syncError) {
       console.error('No se pudo sincronizar el estatus del ISM:', syncError);

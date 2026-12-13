@@ -23,7 +23,8 @@ import IsmMisTareasPage from './pages/ism/IsmMisTareasPage';
 // Configuración de roles autorizados
 const ROLES_SUPERVISOR = ['supervisor', 'admin'];
 const ROLES_DISTRIBUIDOR = ['distribuidor', 'distribuidoronsite', 'distribuidor_onsite'];
-const ROLES_ISM = ['ism/mesa', 'ism_mesa', 'ingeniero', 'ism'];
+// Mesa e ICM (ingeniero de campo) comparten las pantallas de /ism; cada una se adapta al perfil.
+const ROLES_ISM = ['ism/mesa', 'ism_mesa', 'ingeniero', 'ism', 'icm'];
 
 function obtenerSesion() {
   const token = sessionStorage.getItem('execon_token');

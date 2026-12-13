@@ -520,7 +520,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
                 noWrap
                 sx={{ fontSize: '0.63rem', fontWeight: 500, color: '#7E96B4', mt: 0.25 }}
               >
-                {isDistributor ? t('userRoleDistributor') : isIsm ? t('userRoleIsm') : t('userRoleAdmin')}
+                {isDistributor ? t('userRoleDistributor') : isIsm ? (String(userStored.rol || '').toLowerCase() === 'icm' ? 'ICM' : t('userRoleIsm')) : t('userRoleAdmin')}
               </Typography>
             </Box>
 

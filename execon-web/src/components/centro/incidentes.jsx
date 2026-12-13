@@ -303,7 +303,8 @@ export function DetalleIncidente({ incidente, onClose, onEditar }) {
             <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2 }}>
               {dato(tx('Ubicación', 'Location'), ubicacionDe(i, tx))}
               {dato(tx('Cliente', 'Customer'), i.cliente || '—')}
-              {dato('ISM/MESA', i.ingeniero || tx('Sin asignar', 'Unassigned'))}
+              {dato(tx('Ingeniero asignado', 'Assigned engineer'), i.ingeniero || tx('Sin asignar', 'Unassigned'))}
+              {dato(tx('Mesa de apoyo', 'Desk support'), i.mesaApoyo ? `${i.mesaApoyo}${i.mesaApoyoEstatus ? ` · ${i.mesaApoyoEstatus}` : ''}` : '—')}
               {dato(tx('Distribuidor de apoyo', 'Support distributor'), i.distribuidorApoyo || '—')}
               {i.causeCode && dato('Cause code', i.causeCode)}
               {i.minutosAbierto != null && dato(tx('Tiempo abierto', 'Time open'), minutosTexto(i.minutosAbierto))}
@@ -336,6 +337,7 @@ function tecnicosConMotivo(lista, idActual, nombreActual, disp, tx) {
       return (
         <MenuItem key={p.id} value={p.id} disabled={Boolean(motivo)} sx={{ gap: 1.5 }}>
           {getNombreUsuario(p)}
+          {disp[p.id]?.tipo === 'ICM' && <Box component="span" sx={{ px: 0.6, borderRadius: 1, bgcolor: '#FDF3E3', color: C.orangeDark, fontSize: '0.62rem', fontWeight: 700 }}>ICM</Box>}
           <Typography component="span" sx={{ ml: 'auto', fontSize: '0.7rem', color: motivo ? C.redText : C.muted }}>
             {motivo || textoCarga(disp[p.id], tx)}
           </Typography>
@@ -355,10 +357,12 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
     prioridad: incidente?.prioridad || 'P3',
     tecnicoId: incidente?.idIsm || '',
     apoyoId: incidente?.idDistribuidorApoyo || '',
+    mesaId: incidente?.idMesaApoyo || '',
     estatus: incidente?.estatus || 'PENDIENTE',
   }));
   const [form, setForm] = useState(original);
   const [apoyos, setApoyos] = useState({ disponible: null, lista: [] });
+  const [mesas, setMesas] = useState({ disponible: null, lista: [] });
   const [clientes, setClientes] = useState(null); // null = sin catálogo (texto libre)
   const [guardando, setGuardando] = useState(false);
   const disp = useDisponibilidad(true);
@@ -371,6 +375,10 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
     );
     api.get('/incidentes/distribuidores').then(
       (res) => { if (vigente) setApoyos({ disponible: res.data.disponible, lista: res.data.data || [] }); },
+      () => {},
+    );
+    api.get('/incidentes/mesa').then(
+      (res) => { if (vigente) setMesas({ disponible: res.data.disponible, lista: res.data.data || [] }); },
       () => {},
     );
     return () => { vigente = false; };
@@ -412,6 +420,7 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
     if (cambio('tecnicoId')) cuerpo.idIsmAsignado = form.tecnicoId || null;
     if (cambio('estatus') || cambio('tecnicoId')) cuerpo.estatus = form.estatus;
     if (apoyos.disponible && cambio('apoyoId')) cuerpo.idDistribuidorApoyo = form.apoyoId || null;
+    if (mesas.disponible && cambio('mesaId')) cuerpo.idMesaApoyo = form.mesaId || null;
 
     if (incidente && Object.keys(cuerpo).length === 0) {
       onClose();
@@ -482,13 +491,24 @@ export function FormularioIncidente({ incidente, tecnicos, onClose, onGuardado, 
                 : texto('cliente', tx('Cliente', 'Customer'))}
             </Stack>
             {texto('ubicacion', tx('Sitio / ubicación', 'Site / location'))}
-            {selector('tecnicoId', tx('Técnico ISM/MESA', 'ISM/Desk technician'), [
+            {selector('tecnicoId', tx('Ingeniero asignado (ICM o Mesa)', 'Assigned engineer (field or desk)'), [
               <MenuItem key="ninguno" value="" disabled={form.estatus === 'FINALIZADO' && Boolean(original.tecnicoId)}><em>{tx('Sin asignar', 'Unassigned')}</em></MenuItem>,
               ...tecnicosConMotivo(tecnicos, original.tecnicoId, incidente?.ingeniero, form.estatus === 'FINALIZADO' ? {} : disp, tx),
             ], {
               onChange: cambiarTecnico,
               renderValue: (v) => (v ? getNombreUsuario(tecnicos.find((t) => t.id === v)) || incidente?.ingeniero || `ID ${v}` : <em>{tx('Sin asignar', 'Unassigned')}</em>),
             })}
+            <Box>
+              {selector('mesaId', tx('Mesa de apoyo (opcional)', 'Desk support (optional)'), [
+                <MenuItem key="ninguno" value=""><em>{tx('Ninguno', 'None')}</em></MenuItem>,
+                ...personas(mesas.lista.filter((m) => m.id !== form.tecnicoId), original.mesaId, incidente?.mesaApoyo),
+              ], { disabled: !mesas.disponible })}
+              {mesas.disponible === false && (
+                <Typography sx={{ mt: 0.5, fontSize: '0.7rem', color: C.muted }}>
+                  {tx('Disponible al correr la migración 010 en la base de datos.', 'Available once database migration 010 is applied.')}
+                </Typography>
+              )}
+            </Box>
             <Box>
               {selector('apoyoId', tx('Distribuidor de apoyo (opcional)', 'Support distributor (optional)'), [
                 <MenuItem key="ninguno" value=""><em>{tx('Ninguno', 'None')}</em></MenuItem>,

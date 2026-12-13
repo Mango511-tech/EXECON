@@ -13,6 +13,7 @@ const ROLES_PERMITIDOS = [
   'supervisor',
   'distribuidor',
   'ISM/MESA',
+  'ICM', // ingeniero de campo
 ];
 
 function normalizarCorreo(correo) {
@@ -34,6 +35,7 @@ function normalizarRol(rol) {
     ingeniero: 'ISM/MESA',
     ism_mesa: 'ISM/MESA',
     'ism/mesa': 'ISM/MESA',
+    icm: 'ICM',
   };
 
   return equivalencias[valor] || valor;

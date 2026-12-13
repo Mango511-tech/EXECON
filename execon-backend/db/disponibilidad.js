@@ -17,6 +17,7 @@ const SQL_DISPONIBILIDAD = `
   SELECT
     u.id,
     u.nombre_completo AS nombre,
+    CASE WHEN LOWER(TRIM(u.rol::text)) = 'icm' THEN 'ICM' ELSE 'Mesa' END AS tipo,
     rj.estatus,
     rj.estatus_actual AS actividad,
     pe.tipo AS planeado,
@@ -48,7 +49,7 @@ const SQL_DISPONIBILIDAD = `
       AND ($2::int IS NULL OR i.id <> $2::int)
   ) carga ON TRUE
   WHERE ($1::int[] IS NULL OR u.id = ANY($1::int[]))
-    AND ($1::int[] IS NOT NULL OR (LOWER(TRIM(u.rol::text)) IN ('ism/mesa', 'ism_mesa', 'ingeniero', 'ism') AND u.activo = TRUE))
+    AND ($1::int[] IS NOT NULL OR (LOWER(TRIM(u.rol::text)) IN ('ism/mesa', 'ism_mesa', 'ingeniero', 'ism', 'icm') AND u.activo = TRUE))
   ORDER BY (CASE WHEN rj.estatus = 'mesa' THEN 0 ELSE 1 END), u.nombre_completo
 `;
 
@@ -60,7 +61,7 @@ async function listarDisponibilidad(db = pool) {
 /** null si se puede asignar; si no, el motivo en texto para el 409. */
 async function motivoNoAsignable(idIsm, idIncidente = null, db = pool) {
   const { rows } = await db.query(SQL_DISPONIBILIDAD, [[Number(idIsm)], idIncidente ? Number(idIncidente) : null]);
-  if (!rows.length) return 'El ISM/MESA indicado no existe.';
+  if (!rows.length) return 'El ingeniero indicado no existe.';
   const r = rows[0];
   return r.motivo ? `No se puede asignar a ${r.nombre}: ${r.motivo.toLowerCase()}.` : null;
 }
