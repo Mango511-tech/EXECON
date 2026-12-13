@@ -18,6 +18,7 @@ import DistributorOverviewPage from './pages/distribuidor/DistributorOverviewPag
 
 import SesionModal from './components/auth/SesionModal';
 import IsmMesaDashboardPage from './pages/ism/IsmMesaDashboardPage';
+import IsmMisTareasPage from './pages/ism/IsmMisTareasPage';
 
 // Configuración de roles autorizados
 const ROLES_SUPERVISOR = ['supervisor', 'admin'];
@@ -309,6 +310,15 @@ function App() {
         element={
           <RutaProtegida rolesPermitidos={ROLES_ISM}>
             <IsmMesaDashboardPage />
+          </RutaProtegida>
+        }
+      />
+
+      <Route
+        path="/ism/tareas"
+        element={
+          <RutaProtegida rolesPermitidos={ROLES_ISM}>
+            <IsmMisTareasPage />
           </RutaProtegida>
         }
       />

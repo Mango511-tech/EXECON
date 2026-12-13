@@ -3,6 +3,8 @@ import {
   AssignmentOutlined,
   CalendarMonthOutlined,
   CheckOutlined,
+  DashboardOutlined,
+  TaskAltOutlined,
   EngineeringOutlined,
   ExpandMoreOutlined,
   SupportAgentOutlined,
@@ -212,7 +214,13 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
           {
             label: t('navOperations'),
             items: [
-              { text: t('navGeneral'), icon: <GridViewOutlined />, path: '/ism', end: true },
+              {
+                text: t('navGeneral'), icon: <GridViewOutlined />, path: '/ism',
+                children: [
+                  { text: t('navGeneral'), icon: <DashboardOutlined />, path: '/ism', end: true },
+                  { text: t('navMyTasks'), icon: <TaskAltOutlined />, path: '/ism/tareas' },
+                ],
+              },
             ],
           },
         ]

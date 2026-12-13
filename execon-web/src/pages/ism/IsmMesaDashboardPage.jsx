@@ -1,4 +1,4 @@
-import { CheckCircleOutlined, CloseOutlined, DownloadOutlined, ErrorOutlineOutlined, PlaceOutlined, PlayArrowOutlined } from '@mui/icons-material';
+import { CheckCircleOutlined, CloseOutlined, ErrorOutlineOutlined, PlaceOutlined, PlayArrowOutlined } from '@mui/icons-material';
 import {
   Alert,
   Box,
@@ -61,22 +61,6 @@ const horaDe = (ms) => new Date(ms).toLocaleTimeString('es-MX', { hour: '2-digit
 // Título corto de un incidente: su task de Ivanti; los anteriores sin task muestran su resumen.
 const tituloTask = (i) => (i.task ? `Task ${i.task}` : i.resumen);
 
-// Exporta "Mi historial" (incidentes concluidos de los últimos 30 días) a CSV.
-function exportarHistorial(filas) {
-  const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const encabezados = ['Incidente', 'Prioridad', 'Task', 'Resumen', 'Cliente', 'Ubicación', 'Creado', 'Inicio de atención', 'Finalizado', 'Duración (min)', 'Cause code', 'Retroalimentación'];
-  const lineas = filas.map((i) => {
-    const notas = String(i.descripcion || '').split(MARCA_NOTA).slice(1).map((n) => n.trim()).join(' | ');
-    return [i.folio, i.prioridad, i.task || '', i.resumen, i.cliente || '', i.sitio || '', i.creado, i.atencion || '', i.finalizado || '', i.duracionMin ?? '', i.causeCode || '', notas];
-  });
-  const csv = [encabezados, ...lineas].map((l) => l.map(celda).join(',')).join('\n');
-  const url = URL.createObjectURL(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `mi_historial_${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 const fechaCorta = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)} ${iso.slice(11, 16)}` : '—');
 const porIniciar = (i) => i.estatus === 'PENDIENTE' || (i.estatus === 'EN ATENCION' && !i.atencion);
@@ -269,7 +253,7 @@ function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
     return (
       <Stack direction="row" spacing={1.5} sx={{ ...cardSx, px: 2, py: 2, alignItems: 'center', flexShrink: 0 }}>
         <CheckCircleOutlined sx={{ color: C.green, fontSize: 26 }} />
-        <Titulo sub={tx('Cuando te asignen uno aparecerá aquí.', 'New assignments will appear here.')}>{tx('No tienes onsites en curso', 'You have no active onsite')}</Titulo>
+        <Titulo sub={tx('Cuando te asignen una aparecerá aquí.', 'New assignments will appear here.')}>{tx('No tienes tareas en curso', 'You have no task in progress')}</Titulo>
       </Stack>
     );
   }
@@ -280,7 +264,7 @@ function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between' }}>
         <Box sx={{ minWidth: 0 }}>
           <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
-            <Etiqueta color={nuevo ? C.orangeDark : C.purple}>{nuevo ? tx('Por aceptar', 'To accept') : tx('Onsite en curso', 'Onsite in progress')}</Etiqueta>
+            <Etiqueta color={nuevo ? C.orangeDark : C.purple}>{nuevo ? tx('Por aceptar', 'To accept') : tx('Tarea en curso', 'Task in progress')}</Etiqueta>
             <Typography sx={{ fontFamily: MONO, fontSize: '0.84rem', fontWeight: 800, color: C.blue }}>{i.folio}</Typography>
             <ChipPrioridad prioridad={i.prioridad} />
           </Stack>
@@ -306,30 +290,23 @@ function OnsiteActual({ incidente, guardando, onIniciar, onAbrir }) {
   );
 }
 
-function Tabla({ abiertos, cerrados, cola, onVer }) {
+function Tabla({ abiertos, cola, onVer }) {
   const tx = useTx();
   const [vista, setVista] = useState('abiertos');
   const vistas = [
-    ['abiertos', tx('Asignados a mí', 'Assigned to me'), abiertos, tx('No tienes incidentes asignados.', 'You have no assigned incidents.')],
-    ['cerrados', tx('Mi historial', 'My history'), cerrados, tx('No has concluido incidentes en los últimos 30 días.', 'No incidents completed in the last 30 days.')],
+    ['abiertos', tx('Abiertas', 'Open'), abiertos, tx('No tienes incidentes asignados.', 'You have no assigned incidents.')],
     ['cola', tx('Cola general', 'All open'), cola, tx('No hay más incidentes abiertos.', 'No other open incidents.')],
   ];
   const [, , filas, vacio] = vistas.find(([k]) => k === vista);
-  const historial = vista === 'cerrados';
+  const historial = false; // el histórico está en Mis tareas (menú)
   const ancho = { display: { xs: 'none', md: 'table-cell' } };
   const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: 1.25, py: 0.8, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
   const td = { px: 1.25, py: 0.95, borderBottom: `1px solid ${C.track}`, whiteSpace: 'nowrap', fontSize: '0.77rem', color: C.secondary };
   return (
     <Box sx={{ ...panelSx, flex: 1 }}>
       <Stack direction="row" useFlexGap sx={{ alignItems: 'center', px: 2, py: 1.25, flexWrap: 'wrap', gap: 1 }}>
-        <Titulo sub={historial ? tx('Últimos 30 días', 'Last 30 days') : vista === 'cola' ? tx('Solo consulta', 'Read only') : tx('Clic para ver el detalle', 'Click for details')}>{tx('Incidentes', 'Incidents')}</Titulo>
+        <Titulo sub={vista === 'cola' ? tx('Solo consulta', 'Read only') : tx('Clic para ver el detalle', 'Click for details')}>{tx('Mis tareas', 'My tasks')}</Titulo>
         <Box sx={{ flex: 1 }} />
-        {historial && (
-          <Button size="small" variant="outlined" disabled={!filas.length} onClick={() => exportarHistorial(filas)} startIcon={<DownloadOutlined sx={{ fontSize: 15 }} />}
-            sx={{ height: 28, fontSize: '0.74rem', fontWeight: 600, borderColor: C.border, color: C.navy, textTransform: 'none' }}>
-            {tx('Exportar', 'Export')}
-          </Button>
-        )}
         <Stack direction="row" sx={{ bgcolor: '#F1F4F8', borderRadius: 2, p: 0.4 }}>
           {vistas.map(([k, l, lista]) => (
             <Box key={k} component="button" type="button" aria-pressed={vista === k} onClick={() => setVista(k)}
@@ -344,7 +321,7 @@ function Tabla({ abiertos, cerrados, cola, onVer }) {
           <thead>
             <tr>
               <Box component="th" sx={th}>{tx('Incidente', 'Incident')}</Box>
-              <Box component="th" sx={th}>Task</Box>
+              <Box component="th" sx={th}>{tx('Tarea', 'Task')}</Box>
               {vista === 'cola' && <Box component="th" sx={{ ...th, ...ancho }}>ISM/MESA</Box>}
               {historial && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Inicio', 'Start')}</Box>}
               {historial && <Box component="th" sx={{ ...th, ...ancho }}>{tx('Fin', 'End')}</Box>}
@@ -385,7 +362,7 @@ function Tabla({ abiertos, cerrados, cola, onVer }) {
 }
 
 // Pop-up con el mismo formato del supervisor. Montar solo mientras está abierto.
-function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
+export function Detalle({ incidente: i, mio, guardando, onClose, onGuardar }) {
   const tx = useTx();
   const [nota, setNota] = useState('');
   const [causeCode, setCauseCode] = useState('');
@@ -574,20 +551,12 @@ export default function IsmMesaDashboardPage() {
   };
 
   const abiertos = (datos?.incidentes || []).filter((i) => i.estatus !== 'FINALIZADO');
-  const cerrados = (datos?.incidentes || []).filter((i) => i.estatus === 'FINALIZADO');
   const enCurso = abiertos.filter((i) => !porIniciar(i));
   const actual = enCurso[0] || abiertos[0] || null;
   const jornada = datos?.jornada;
   const activa = jornada && (ACTIVIDADES.some(([n]) => n === jornada.etiqueta) ? jornada.etiqueta : ACTIVIDAD_POR_ESTATUS[jornada.estatus]);
   const semana = datos?.semana || [];
   const hoy = semana[semana.length - 1] || {};
-  const ayer = semana[semana.length - 2] || {};
-  const dif = (hoy.cerrados || 0) - (ayer.cerrados || 0);
-  const totalSemana = semana.reduce((a, d) => a + d.cerrados, 0);
-  const conDuracion = semana.filter((d) => d.duracion != null);
-  const promedio = conDuracion.length
-    ? Math.round(conDuracion.reduce((a, d) => a + d.duracion * d.cerrados, 0) / conDuracion.reduce((a, d) => a + d.cerrados, 0))
-    : null;
   const nuevos = abiertos.length - enCurso.length;
 
   return (
@@ -604,24 +573,12 @@ export default function IsmMesaDashboardPage() {
         ) : (
           <>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: 1.25, flexShrink: 0 }}>
+              <Kpi label={tx('Asignadas a mí', 'Assigned to me')} value={abiertos.length} color={C.purple} />
+              <Kpi label={tx('En curso', 'In progress')} value={enCurso.length} color={C.blue} />
+              <Kpi label={tx('Por aceptar', 'To accept')} value={nuevos} color={C.orangeDark} activo={nuevos > 0} />
               <Kpi
-                label={tx('Mis abiertos', 'My open')} value={abiertos.length} color={C.purple} activo={nuevos > 0}
-                foot={nuevos ? tx(`${nuevos} por aceptar`, `${nuevos} to accept`) : tx(`${enCurso.length} en atención`, `${enCurso.length} in progress`)}
-                footColor={nuevos ? C.orangeDark : undefined}
-              />
-              <Kpi
-                label={tx('Cerrados hoy', 'Closed today')} value={hoy.cerrados ?? 0} color={C.green}
-                serie={semana.map((d) => d.cerrados)} serieTitulo={tx('Mis cerrados por día · últimos 7 días', 'My closed per day · last 7 days')}
-                foot={`${dif >= 0 ? '+' : '−'}${Math.abs(dif)} ${tx('vs ayer', 'vs yesterday')}`} footColor={dif >= 0 ? C.greenText : C.redText}
-              />
-              <Kpi
-                label={tx('Duración prom.', 'Avg. duration')} value={promedio == null ? '—' : promedio < 60 ? promedio : `${Math.floor(promedio / 60)}:${String(promedio % 60).padStart(2, '0')}`} extra={promedio == null ? null : promedio < 60 ? 'min' : 'h'} color={C.blue}
-                serie={semana.map((d) => d.duracion)} serieTitulo={tx('Duración promedio (min) por día · últimos 7 días', 'Average duration (min) per day · last 7 days')}
-                foot={tx(`${totalSemana} cerrados en 7 días`, `${totalSemana} closed in 7 days`)}
-              />
-              <Kpi
-                label={tx('Sin asignar', 'Unassigned')} value={datos.cola.filter((i) => !i.ingeniero).length} color={C.orangeDark}
-                foot={tx(`${datos.cola.length} abiertos del equipo`, `${datos.cola.length} open in the team`)}
+                label={tx('Concluidas hoy', 'Completed today')} value={hoy.cerrados ?? 0} color={C.green}
+                serie={semana.map((d) => d.cerrados)} serieTitulo={tx('Mis concluidas por día · últimos 7 días', 'My completed per day · last 7 days')}
               />
             </Box>
 
@@ -629,7 +586,7 @@ export default function IsmMesaDashboardPage() {
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 1fr) 270px', xl: 'minmax(0, 1fr) 300px' }, gridTemplateRows: { lg: 'minmax(0, 1fr)' }, gap: 1.5, flex: { lg: 1 }, minHeight: { lg: 0 } }}>
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0, minHeight: 0 }}>
                 <OnsiteActual incidente={actual} guardando={guardando} onIniciar={(i) => guardarIncidente(i, 'EN ATENCION')} onAbrir={setDetalle} />
-                <Tabla abiertos={abiertos} cerrados={cerrados} cola={datos.cola} onVer={setDetalle} />
+                <Tabla abiertos={abiertos} cola={datos.cola} onVer={setDetalle} />
               </Box>
               <MiEstatus
                 jornada={jornada} plan={datos.plan} metaMin={datos.jornadaMinutos} activa={activa} tramos={datos.tramos || []}

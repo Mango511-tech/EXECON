@@ -187,6 +187,33 @@ router.get('/mi-dia', verificarToken, permitirRoles('ISM/MESA'), async (req, res
   }
 });
 
+/* GET /api/jornada/mis-tareas?desde=YYYY-MM-DD&hasta=YYYY-MM-DD
+   Histórico de mis tareas concluidas en un rango de fechas (por defecto, hoy). Máximo 92 días. */
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+router.get('/mis-tareas', verificarToken, permitirRoles('ISM/MESA'), async (req, res) => {
+  const desde = FECHA.test(String(req.query.desde || '')) ? req.query.desde : null;
+  const hasta = FECHA.test(String(req.query.hasta || '')) ? req.query.hasta : desde;
+  const dias = desde && hasta ? (Date.parse(hasta) - Date.parse(desde)) / 86400000 : 0;
+  if (dias < 0 || dias > 92) {
+    return res.status(400).json({ success: false, message: 'Elige un rango de hasta 3 meses, con la fecha inicial antes de la final.' });
+  }
+  try {
+    const apoyo = await sqlApoyo();
+    const result = await pool.query(
+      `${SQL_INCIDENTE}, ${apoyo.columnas} ${FROM_INCIDENTE} ${apoyo.join}
+        WHERE i.id_ism_asignado = $1 AND e.estatus = 'FINALIZADO'
+          AND i.finalizado_en::date BETWEEN COALESCE($2::date, CURRENT_DATE) AND COALESCE($3::date, CURRENT_DATE)
+        ORDER BY i.finalizado_en DESC
+        LIMIT 2000`,
+      [req.usuario.id, desde, hasta],
+    );
+    return res.json({ success: true, data: result.rows });
+  } catch (error) {
+    console.error('Error en /api/jornada/mis-tareas:', error);
+    return res.status(500).json({ success: false, message: 'No fue posible consultar tus tareas.' });
+  }
+});
+
 /* GET /api/jornada/horas?fecha=YYYY-MM-DD
    Horas de jornada por ingeniero (salida - entrada) y si cumplieron las 9 h. */
 router.get('/horas', verificarToken, permitirRoles('supervisor', 'admin'), async (req, res) => {
