@@ -50,7 +50,7 @@ import {
 } from '../components/centro/incidentesUtil';
 import { AVATAR_COLORES, C, MONO, cardSx, minutosTexto } from '../components/centro/tokens';
 import ThTabla from '../components/centro/ThTabla';
-import { Avatar, ChipPrioridad, Etiqueta, Kpi, Titulo } from '../components/centro/ui';
+import { Avatar, ChipPrioridad, Etiqueta, Kpi, PestanasDistribuidor, Titulo } from '../components/centro/ui';
 import { usePreferences } from '../context/PreferencesContext';
 import useEnVivo from '../hooks/useEnVivo';
 import useRelojLocal from '../hooks/useRelojLocal';
@@ -436,7 +436,8 @@ export default function OnsiteDistributionPage() {
   const tx = useTx();
   const esDistribuidor = usuarioEsDistribuidor();
   const [searchParams, setSearchParams] = useSearchParams();
-  const vista = searchParams.get('vista') === 'historial' ? 'historial' : 'curso';
+  // El distribuidor solo ve lo que está en curso
+  const vista = !esDistribuidor && searchParams.get('vista') === 'historial' ? 'historial' : 'curso';
   const clienteInicial = useLocation().state?.cliente; // desde Clientes: "Ver en Incidentes y Onsites"
 
   const [datosServidor, setDatos] = useState(null);
@@ -542,14 +543,17 @@ export default function OnsiteDistributionPage() {
   const hoy = semana[semana.length - 1] || {};
   const pendientes = useMemo(() => (datos?.incidentes || []).filter((i) => i.estatus === 'PENDIENTE' && !i.ingeniero), [datos]);
   const difFinalizados = r ? r.finalizadosHoy - r.finalizadosAyer : 0;
+  const sinPie = esDistribuidor; // las tarjetas del distribuidor van sin subtexto
 
   return (
     <DashboardLayout variant={esDistribuidor ? 'distributor' : 'supervisor'}>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
-        <Box sx={{ display: 'flex', borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
-          <Box component="button" type="button" onClick={() => setVista('curso')} sx={tabSx(vista === 'curso')}>{tx('En curso', 'In progress')}</Box>
-          <Box component="button" type="button" onClick={() => setVista('historial')} sx={tabSx(vista === 'historial')}>{tx('Historial', 'History')}</Box>
-        </Box>
+        {esDistribuidor ? <PestanasDistribuidor actual="incidentes" /> : (
+          <Box sx={{ display: 'flex', borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
+            <Box component="button" type="button" onClick={() => setVista('curso')} sx={tabSx(vista === 'curso')}>{tx('En curso', 'In progress')}</Box>
+            <Box component="button" type="button" onClick={() => setVista('historial')} sx={tabSx(vista === 'historial')}>{tx('Historial', 'History')}</Box>
+          </Box>
+        )}
 
         {error && (
           <Alert severity="error" icon={<ErrorOutlineOutlined />} sx={{ borderRadius: 2, flexShrink: 0 }}
@@ -566,36 +570,36 @@ export default function OnsiteDistributionPage() {
           <>
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: esDistribuidor ? 'repeat(6, minmax(0, 1fr)) minmax(0, 1.4fr)' : 'repeat(6, minmax(0, 1fr))' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
-                label={esDistribuidor ? tx('Libres en mesa', 'Free at desk') : tx('En mesa', 'At desk')} value={datos.libres.length} color={C.blue}
+                label={tx('En mesa', 'At desk')} value={datos.libres.length} color={C.blue}
                 serie={datos.mesaPorHora} serieTitulo={tx('Ingenieros en mesa por hora · hoy', 'Engineers at desk per hour · today')}
-                foot={datos.libres.length ? tx('Listos para asignar', 'Ready to assign') : tx('Nadie libre ahora', 'Nobody free now')}
+                foot={sinPie ? null : datos.libres.length ? tx('Listos para asignar', 'Ready to assign') : tx('Nadie libre ahora', 'Nobody free now')}
               />
               <Kpi
                 label={tx('Pendientes', 'Pending')} value={r.pendientes} color={C.red}
                 serie={semana.map((d) => d.creados)} serieTitulo={tx('Incidentes creados por día · últimos 7 días', 'Incidents created per day · last 7 days')}
-                foot={r.criticosPendientes ? `${r.criticosPendientes} P1/P2 ${tx('sin asignar', 'unassigned')}` : `${r.creadosHoy} ${tx('creados hoy', 'created today')}`}
+                foot={sinPie ? null : r.criticosPendientes ? `${r.criticosPendientes} P1/P2 ${tx('sin asignar', 'unassigned')}` : `${r.creadosHoy} ${tx('creados hoy', 'created today')}`}
                 footColor={r.criticosPendientes ? C.redText : C.muted}
               />
               <Kpi
                 label={tx('En atención', 'In progress')} value={r.enAtencion} color={C.purple}
                 serie={semana.map((d) => d.abiertos)} serieTitulo={tx('Abiertos al cierre de cada día · últimos 7 días', 'Open at end of day · last 7 days')}
-                foot={r.masLargoMin != null ? `${tx('Máx.', 'Max.')} ${minutosTexto(r.masLargoMin)}` : tx('Nadie atendiendo', 'None in progress')}
+                foot={sinPie ? null : r.masLargoMin != null ? `${tx('Máx.', 'Max.')} ${minutosTexto(r.masLargoMin)}` : tx('Nadie atendiendo', 'None in progress')}
               />
               <Kpi
                 label={tx('Cerrados hoy', 'Closed today')} value={r.finalizadosHoy} color={C.green}
                 serie={semana.map((d) => d.finalizados)} serieTitulo={tx('Finalizados por día · últimos 7 días', 'Completed per day · last 7 days')}
-                foot={`${difFinalizados >= 0 ? '+' : '−'}${Math.abs(difFinalizados)} ${tx('vs ayer', 'vs yesterday')}`}
+                foot={sinPie ? null : `${difFinalizados >= 0 ? '+' : '−'}${Math.abs(difFinalizados)} ${tx('vs ayer', 'vs yesterday')}`}
                 footColor={difFinalizados >= 0 ? C.greenText : C.redText}
               />
               <Kpi
                 label={tx('Respuesta', 'Response')} value={hoy.respuesta != null ? hoy.respuesta : '—'} extra={hoy.respuesta != null ? 'min' : null} color={C.orangeDark}
                 serie={semana.map((d) => d.respuesta)} serieTitulo={tx('Respuesta promedio (min) por día · últimos 7 días', 'Average response (min) per day · last 7 days')}
-                foot={tx('Hoy, hasta atención', 'Today, until started')}
+                foot={sinPie ? null : tx('Hoy, hasta atención', 'Today, until started')}
               />
               <Kpi
                 label={tx('Duración', 'Duration')} value={hoy.duracion != null ? duracionCorta(hoy.duracion) : '—'} extra={hoy.duracion != null && hoy.duracion < 60 ? 'min' : null} color="#0F7C8C"
                 serie={semana.map((d) => d.duracion)} serieTitulo={tx('Duración promedio (min) por día · últimos 7 días', 'Average duration (min) per day · last 7 days')}
-                foot={tx('Hoy, hasta cierre', 'Today, until closed')}
+                foot={sinPie ? null : tx('Hoy, hasta cierre', 'Today, until closed')}
               />
               {esDistribuidor && <AccionesCard alertas={alertas} onCrear={() => setFormulario({ incidente: null })} />}
             </Box>
@@ -612,7 +616,7 @@ export default function OnsiteDistributionPage() {
               />
               <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minHeight: 0 }}>
                 <LibresEnMesa libres={datos.libres} ocupados={esDistribuidor ? datos.ocupados : null} onElegir={(anchor, ingeniero) => setMenuPendientes({ anchor, ingeniero })} />
-                <IncidentesPorHora porHora={datos.porHora} titulo={tx('Atenciones por hora', 'Work per hour')} />
+                <IncidentesPorHora porHora={datos.porHora} titulo={esDistribuidor ? tx('Por hora', 'Per hour') : tx('Atenciones por hora', 'Work per hour')} escala={esDistribuidor} />
               </Box>
             </Box>
           </>

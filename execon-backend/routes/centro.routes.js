@@ -823,6 +823,12 @@ router.get('/ism-ahora', conDistribuidor, async (req, res) => {
           actual.folio AS "incidenteFolio",
           actual.resumen AS "incidenteResumen",
           actual.task AS "incidenteTask",
+          -- Minutos en la tarea que está atendiendo (null si no ha iniciado ninguna)
+          CASE WHEN actual.inicio_atencion IS NULL THEN NULL
+               ELSE GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (NOW() - actual.inicio_atencion)) / 60))::int
+          END AS "minutosAtencion",
+          -- Hora en que terminó su última tarea de hoy (solo si no tiene otra abierta)
+          CASE WHEN actual.id IS NULL THEN TO_CHAR(ultimo.cerrado, 'HH24:MI') END AS "terminoHoy",
           (SELECT COUNT(*)::int FROM inc
             WHERE inc.id_ism = ing.id
               AND (inc.estatus <> 'FINALIZADO' OR inc.cerrado::date = CURRENT_DATE)) AS "incidentesHoy"
@@ -846,16 +852,16 @@ router.get('/ism-ahora', conDistribuidor, async (req, res) => {
           END AS estatus
         ) est
         LEFT JOIN LATERAL (
-          SELECT inc.id, inc.folio, inc.resumen, inc.task, inc.plaza
+          SELECT inc.id, inc.folio, inc.resumen, inc.task, inc.plaza, inc.inicio_atencion
           FROM inc
           WHERE inc.id_ism = ing.id AND inc.estatus <> 'FINALIZADO'
           ORDER BY (inc.inicio_atencion IS NULL), inc.prioridad, inc.creado
           LIMIT 1
         ) actual ON TRUE
         LEFT JOIN LATERAL (
-          SELECT inc.plaza
+          SELECT inc.plaza, inc.cerrado
           FROM inc
-          WHERE inc.id_ism = ing.id AND inc.cerrado::date = CURRENT_DATE AND inc.plaza IS NOT NULL
+          WHERE inc.id_ism = ing.id AND inc.cerrado::date = CURRENT_DATE
           ORDER BY inc.cerrado DESC
           LIMIT 1
         ) ultimo ON TRUE

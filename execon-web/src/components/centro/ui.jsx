@@ -1,6 +1,7 @@
 import { SearchOutlined } from '@mui/icons-material';
 import { Box, Button, InputBase, Stack, Tooltip, Typography } from '@mui/material';
 import { memo, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import useTx from '../../hooks/useTx';
 import { C, PRIORIDAD, cardSx, iniciales } from './tokens';
@@ -57,6 +58,25 @@ export function Sparkline({ serie, color, titulo }) {
         <circle cx={ux} cy={uy} r="2.4" fill={color} />
       </Box>
     </Tooltip>
+  );
+}
+
+// Pestañas del distribuidor: Vista general | Incidentes
+export function PestanasDistribuidor({ actual }) {
+  const tx = useTx();
+  const navigate = useNavigate();
+  const tab = (clave, ruta, texto) => (
+    <Box component="button" type="button" onClick={() => clave !== actual && navigate(ruta)}
+      sx={{ px: 0.25, pb: 0.75, mr: 3, border: 0, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit', fontSize: '0.84rem',
+        fontWeight: clave === actual ? 700 : 500, color: clave === actual ? C.navy : C.muted, borderBottom: `2px solid ${clave === actual ? C.navy : 'transparent'}` }}>
+      {texto}
+    </Box>
+  );
+  return (
+    <Box sx={{ display: 'flex', borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
+      {tab('general', '/distribuidor', tx('Vista general', 'Overview'))}
+      {tab('incidentes', '/distribuidor/incidentes', tx('Incidentes', 'Incidents'))}
+    </Box>
   );
 }
 

@@ -167,8 +167,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
         {
           label: t('navDistributor'),
           items: [
-            { text: t('navGeneral'), icon: <GridViewOutlined />, path: '/distribuidor', end: true },
-            { text: t('navDistribution'), icon: <AssignmentOutlined />, path: '/distribuidor/incidentes' },
+            { text: t('navGeneral'), icon: <GridViewOutlined />, path: '/distribuidor' },
           ],
         },
       ]

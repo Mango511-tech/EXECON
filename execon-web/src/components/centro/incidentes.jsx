@@ -62,19 +62,20 @@ export const ChipEstatusIsm = ({ estatus }) => <Chip s={ESTATUS_ISM[estatus] || 
 // soloAcciones: solo los botones (vista del supervisor), sin la alerta.
 // La actualización en vivo sigue funcionando por detrás sin mostrarse.
 export function AccionesCard({ alertas, onCrear, textoCrear, accion, soloAcciones = false }) {
+  // Sin onCrear ni accion solo se muestran las alertas
   const tx = useTx();
   const primera = alertas[0];
   const btnSx = { flex: 1, minWidth: 0, height: soloAcciones ? 34 : 30, px: 1, fontWeight: 600, fontSize: '0.74rem', whiteSpace: 'nowrap', '& .MuiButton-startIcon': { mr: 0.5 } };
   return (
     <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 1 }}>
-      <Stack direction={soloAcciones ? 'column' : 'row'} spacing={0.75}>
-        <Button
+      {(onCrear || accion) && <Stack direction={soloAcciones ? 'column' : 'row'} spacing={0.75}>
+        {onCrear && <Button
           size="small" variant="contained" disableElevation onClick={onCrear}
           startIcon={<AddOutlined sx={{ fontSize: 16 }} />}
           sx={{ ...btnSx, ...(textoCrear && { flex: '1 0 auto', px: 0.75 }), bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
         >
           {textoCrear || tx('Crear', 'Create')}
-        </Button>
+        </Button>}
         {accion && <Button
           size="small" variant="outlined" onClick={accion.onClick} disabled={accion.ocupado}
           startIcon={accion.ocupado ? <CircularProgress size={12} /> : <accion.icon sx={{ fontSize: 15 }} />}
@@ -86,7 +87,7 @@ export function AccionesCard({ alertas, onCrear, textoCrear, accion, soloAccione
         >
           {accion.texto}
         </Button>}
-      </Stack>
+      </Stack>}
       {!soloAcciones && <>
       <Tooltip
         placement="bottom-start"
@@ -181,10 +182,15 @@ export function MenuPendientes({ anchor, onClose, pendientes, onElegir }) {
   );
 }
 
-export function IncidentesPorHora({ porHora, titulo }) {
+// escala: muestra el eje con la cantidad a la izquierda (enteros)
+export function IncidentesPorHora({ porHora, titulo, escala = false }) {
   const tx = useTx();
   const horas = porHora.filter((h) => h.h >= HORA_INICIO_GRAFICA && h.h <= HORA_FIN_GRAFICA);
-  const max = Math.max(1, ...horas.map((h) => Math.max(h.creados, h.finalizados)));
+  const mayor = Math.max(1, ...horas.map((h) => Math.max(h.creados, h.finalizados)));
+  // Con escala, el tope se redondea a un número que se divide parejo en marcas enteras
+  const paso = escala ? (mayor <= 4 ? 1 : Math.ceil(mayor / 4)) : 1;
+  const max = escala ? Math.ceil(mayor / paso) * paso : mayor;
+  const marcas = escala ? Array.from({ length: max / paso + 1 }, (_, k) => max - k * paso) : [];
   const total = horas.reduce((a, h) => a + h.creados, 0);
   return (
     <Box sx={{ ...cardSx, px: 2, py: 1.5, flexShrink: 0 }}>
@@ -195,7 +201,18 @@ export function IncidentesPorHora({ porHora, titulo }) {
           <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}><Box sx={{ width: 8, height: 8, borderRadius: 0.5, bgcolor: C.brandGreen }} />{tx('Finalizados', 'Completed')}</Stack>
         </Stack>
       </Stack>
-      <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: '3px', height: 96, mt: 1.25 }}>
+      <Box sx={{ display: 'flex', mt: 1.25 }}>
+      {escala && (
+        <Box sx={{ position: 'relative', width: 18, height: 78, mr: 0.5, flexShrink: 0 }}>
+          {marcas.map((m) => (
+            <Typography key={m} sx={{ position: 'absolute', right: 0, top: `${((max - m) / max) * 100}%`, transform: 'translateY(-50%)', fontSize: '0.56rem', color: C.faint, lineHeight: 1 }}>{m}</Typography>
+          ))}
+        </Box>
+      )}
+      <Box sx={{ position: 'relative', flex: 1, minWidth: 0, display: 'flex', alignItems: 'flex-end', gap: '3px', height: 96 }}>
+        {escala && marcas.slice(0, -1).map((m) => (
+          <Box key={m} sx={{ position: 'absolute', left: 0, right: 0, top: `${((max - m) / max) * 78}px`, borderTop: `1px dashed ${C.track}`, pointerEvents: 'none' }} />
+        ))}
         {horas.map((h) => (
           <Tooltip key={h.h} title={`${String(h.h).padStart(2, '0')}:00 · ${h.creados} ${tx('creados', 'created')} · ${h.finalizados} ${tx('finalizados', 'completed')}`}>
             <Box sx={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
@@ -210,6 +227,7 @@ export function IncidentesPorHora({ porHora, titulo }) {
             </Box>
           </Tooltip>
         ))}
+      </Box>
       </Box>
     </Box>
   );
