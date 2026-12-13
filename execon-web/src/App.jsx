@@ -219,8 +219,9 @@ function App() {
         }
       />
 
+      <Route path="/turnos" element={<Navigate to="/turnos/mesa" replace />} />
       <Route
-        path="/turnos"
+        path="/turnos/:tipo"
         element={
           <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>
             <TurnosPage />

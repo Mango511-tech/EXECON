@@ -3,6 +3,9 @@ import {
   AssignmentOutlined,
   CalendarMonthOutlined,
   CheckOutlined,
+  EngineeringOutlined,
+  ExpandMoreOutlined,
+  SupportAgentOutlined,
   ColorLensOutlined,
   LanguageOutlined,
   BusinessOutlined,
@@ -33,7 +36,7 @@ import {
 } from '@mui/material';
 
 import { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { usePreferences } from '../context/PreferencesContext';
 
 /* ===================== SISTEMA DE DISEÑO ===================== */
@@ -69,7 +72,7 @@ function NavLabel({ text }) {
 }
 
 /* Elemento de navegación */
-function NavItem({ item }) {
+function NavItem({ item, sub = false }) {
   return (
     <ListItem disablePadding sx={{ mb: 0.25 }}>
       <ListItemButton
@@ -80,7 +83,7 @@ function NavItem({ item }) {
         sx={{
           position: 'relative',
           borderRadius: 1.5,
-          py: 1.05,
+          py: sub ? 0.75 : 1.05,
           px: { xs: 1, md: 1.5 },
           justifyContent: { xs: 'center', md: 'flex-start' },
           color: NAV_TOKENS.idle,
@@ -112,9 +115,9 @@ function NavItem({ item }) {
           className="nav-icon"
           sx={{
             color: 'inherit',
-            minWidth: { xs: 0, md: 36 },
+            minWidth: { xs: 0, md: sub ? 30 : 36 },
             justifyContent: 'center',
-            '& svg': { fontSize: 19 },
+            '& svg': { fontSize: sub ? 17 : 19 },
           }}
         >
           {item.icon}
@@ -124,13 +127,46 @@ function NavItem({ item }) {
           sx={{ display: { xs: 'none', md: 'block' } }}
           slotProps={{
             primary: {
-              fontSize: '0.83rem',
+              fontSize: sub ? '0.79rem' : '0.83rem',
               fontWeight: 600,
             },
           }}
         />
       </ListItemButton>
     </ListItem>
+  );
+}
+
+// Elemento desplegable: al darle clic muestra sus opciones; abierto si estás en una de ellas
+function NavGrupo({ item }) {
+  const { pathname } = useLocation();
+  const dentro = item.children.some((c) => pathname.startsWith(c.path));
+  const [abierto, setAbierto] = useState(dentro);
+  const visible = abierto || dentro;
+  return (
+    <>
+      <ListItem disablePadding sx={{ mb: 0.25 }}>
+        <ListItemButton
+          onClick={() => setAbierto(!visible)} title={item.text} aria-expanded={visible}
+          sx={{
+            borderRadius: 1.5, py: 1.05, px: { xs: 1, md: 1.5 }, justifyContent: { xs: 'center', md: 'flex-start' },
+            color: dentro ? '#FFFFFF' : NAV_TOKENS.idle,
+            '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.06)', color: '#E2E8F0' },
+          }}
+        >
+          <ListItemIcon className="nav-icon" sx={{ color: dentro ? NAV_TOKENS.accentSoft : 'inherit', minWidth: { xs: 0, md: 36 }, justifyContent: 'center', '& svg': { fontSize: 19 } }}>
+            {item.icon}
+          </ListItemIcon>
+          <ListItemText primary={item.text} sx={{ display: { xs: 'none', md: 'block' } }} slotProps={{ primary: { fontSize: '0.83rem', fontWeight: 600 } }} />
+          <ExpandMoreOutlined sx={{ display: { xs: 'none', md: 'block' }, fontSize: 18, transition: 'transform 160ms ease', transform: visible ? 'rotate(180deg)' : 'none' }} />
+        </ListItemButton>
+      </ListItem>
+      {visible && (
+        <Box sx={{ pl: { xs: 0, md: 2.25 } }}>
+          {item.children.map((c) => <NavItem key={c.path} item={c} sub />)}
+        </Box>
+      )}
+    </>
   );
 }
 
@@ -192,7 +228,13 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
           label: t('navPersonnel'),
           items: [
             { text: t('navPlanning'), icon: <CalendarMonthOutlined />, path: '/planeacion' },
-            { text: t('navShifts'), icon: <QueryBuilderOutlined />, path: '/turnos' },
+            {
+              text: t('navShifts'), icon: <QueryBuilderOutlined />, path: '/turnos',
+              children: [
+                { text: t('navShiftsDesk'), icon: <SupportAgentOutlined />, path: '/turnos/mesa' },
+                { text: t('navShiftsField'), icon: <EngineeringOutlined />, path: '/turnos/campo' },
+              ],
+            },
             { text: t('navHours'), icon: <AccessTimeOutlined />, path: '/horas-jornada' },
           ],
         },
@@ -295,7 +337,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
               <Box key={section.label}>
                 <NavLabel text={section.label} />
                 {section.items.map((item) => (
-                  <NavItem key={item.path} item={item} />
+                  item.children ? <NavGrupo key={item.path} item={item} /> : <NavItem key={item.path} item={item} />
                 ))}
               </Box>
             ))}

@@ -54,10 +54,17 @@ function errorTablas(res, error) {
   return res.status(500).json({ mensaje: 'No fue posible consultar los turnos por posición.' });
 }
 
-router.get('/', async (_req, res) => {
+router.get('/', async (req, res) => {
   try {
+    // ?tipo=mesa|campo. Si la BD aún no tiene la columna tipo (migración 008), todo cuenta como mesa.
+    const tipo = req.query.tipo === 'campo' ? 'campo' : 'mesa';
+    const conTipo = (await pool.query(
+      "SELECT 1 FROM information_schema.columns WHERE table_name = 'equipos_turno' AND column_name = 'tipo'",
+    )).rowCount > 0;
     const [equipos, posiciones, horarios, periodos, asignaciones, actividades, usuarios, hoy] = await Promise.all([
-      pool.query('SELECT id, nombre, orden_rotacion, semanas_periodo FROM equipos_turno WHERE activo ORDER BY orden, id'),
+      conTipo
+        ? pool.query('SELECT id, nombre, orden_rotacion, semanas_periodo FROM equipos_turno WHERE activo AND tipo = $1 ORDER BY orden, id', [tipo])
+        : pool.query("SELECT id, nombre, orden_rotacion, semanas_periodo FROM equipos_turno WHERE activo AND $1::text = 'mesa' ORDER BY orden, id", [tipo]),
       pool.query('SELECT id, id_equipo, numero, fija, comida_inicio, comida_fin FROM posiciones_turno ORDER BY id_equipo, numero'),
       pool.query('SELECT id_posicion, dia_semana, hora_inicio, hora_fin FROM posicion_horarios'),
       pool.query(`SELECT id, id_equipo, to_char(fecha_inicio, 'YYYY-MM-DD') AS inicio,
@@ -108,7 +115,7 @@ router.get('/', async (_req, res) => {
           id: p.id, inicio: p.inicio, fin: p.fin, asignaciones: porPeriodo.get(p.id) || {},
         })),
       })),
-      actividades: actividades.rows.map((a) => ({
+      actividades: actividades.rows.filter((a) => equipos.rows.some((e) => e.id === a.id_equipo)).map((a) => ({
         id: a.id,
         idEquipo: a.id_equipo,
         canal: a.canal,

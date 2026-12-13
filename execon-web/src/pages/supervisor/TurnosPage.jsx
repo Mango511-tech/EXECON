@@ -1,4 +1,4 @@
-import { ErrorOutlineOutlined, ChevronLeft, ChevronRight, LinkOutlined, AutorenewOutlined } from '@mui/icons-material';
+import { ErrorOutlineOutlined, ChevronLeft, ChevronRight, EditOutlined, LinkOutlined, AutorenewOutlined } from '@mui/icons-material';
 import {
   Alert,
   Autocomplete,
@@ -20,7 +20,7 @@ import {
 } from '@mui/material';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 
 import api from '../../api/client';
 import { C, MONO, cardSx, iniciales } from '../../components/centro/tokens';
@@ -438,13 +438,18 @@ function TablaRotacion({ equipo, hoyIso, onEditarCelda, onEditarPeriodo, onGener
                   return (
                     <Box
                       component="td" key={p.id} onClick={() => onEditarCelda(p, pos)}
-                      sx={{ ...celdaSx, cursor: 'pointer', bgcolor: esActual ? '#F3F8FD' : 'transparent', fontWeight: esActual ? 700 : 400, color: a?.nombre ? C.text : C.faint, '&:hover': { bgcolor: '#EAF2FB' } }}
+                      sx={{ ...celdaSx, cursor: 'pointer', bgcolor: esActual ? '#F3F8FD' : 'transparent', fontWeight: esActual ? 700 : 400, color: a?.nombre ? C.text : C.faint, '&:hover': { bgcolor: '#EAF2FB' }, '&:hover .lapiz': { color: C.blue } }}
                     >
-                      <Tooltip title={a && !a.idUsuario ? 'Sin usuario ligado: clic para elegir el usuario' : ''}>
-                        <Box component="span" sx={a && !a.idUsuario ? { borderBottom: `1px dotted ${C.orange}` } : undefined}>
-                          {a?.nombre || 'Sin asignar'}
-                        </Box>
-                      </Tooltip>
+                      <Stack direction="row" spacing={0.6} sx={{ alignItems: 'center' }}>
+                        <Tooltip title={a && !a.idUsuario ? 'Sin usuario ligado: clic para elegir el usuario' : ''}>
+                          <Box component="span" sx={a && !a.idUsuario ? { borderBottom: `1px dotted ${C.orange}` } : undefined}>
+                            {a?.nombre || 'Sin asignar'}
+                          </Box>
+                        </Tooltip>
+                        <Tooltip title="Editar">
+                          <EditOutlined className="lapiz" sx={{ fontSize: 14, color: C.faint, flexShrink: 0 }} />
+                        </Tooltip>
+                      </Stack>
                     </Box>
                   );
                 })}
@@ -640,7 +645,7 @@ function DialogoPeriodo({ periodo, onClose, onGuardar, onEliminar, guardando }) 
 }
 
 /* ===================== Página ===================== */
-function TurnosPage() {
+function TurnosPage({ tipo }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const vista = ['rotacion', 'actividades'].includes(searchParams.get('vista')) ? searchParams.get('vista') : 'semana';
   const { preferences } = usePreferences();
@@ -659,7 +664,7 @@ function TurnosPage() {
 
   useEffect(() => {
     let vigente = true;
-    api.get('/rotacion').then(
+    api.get('/rotacion', { params: { tipo } }).then(
       (res) => {
         if (!vigente) return;
         setDatos(res.data);
@@ -675,7 +680,7 @@ function TurnosPage() {
       },
     );
     return () => { vigente = false; };
-  }, [recarga]);
+  }, [recarga, tipo]);
 
   // La línea de "ahora" y los estados se actualizan cada minuto (sin pedir datos)
   useEffect(() => {
@@ -685,6 +690,7 @@ function TurnosPage() {
 
   const equipos = useMemo(() => datos?.equipos || [], [datos]);
   const idEquipo = Number(searchParams.get('equipo')) || equipos[0]?.id;
+  const sinEquipos = !cargando && !error && datos && !equipos.length;
   const equipo = equipos.find((e) => e.id === idEquipo) || equipos[0] || null;
 
   const setParam = (clave, valor) => {
@@ -819,8 +825,13 @@ function TurnosPage() {
           </Alert>
         )}
         {cargando && <Box sx={{ p: 6, display: 'grid', placeItems: 'center' }}><CircularProgress size={26} /></Box>}
-        {!cargando && !error && !equipo && (
-          <Alert severity="info" sx={{ borderRadius: 2 }}>Todavía no hay equipos con posiciones. Corre el script de datos de turnos para cargarlos.</Alert>
+        {sinEquipos && (
+          <Box sx={{ ...cardSx, p: 6, display: 'grid', placeItems: 'center', textAlign: 'center', gap: 0.75 }}>
+            <Typography sx={{ fontSize: '0.95rem', fontWeight: 700, color: C.text }}>
+              {tipo === 'campo' ? 'Aún no hay turnos de ingenieros de campo registrados' : 'Aún no hay turnos de ingenieros de mesa registrados'}
+            </Typography>
+            <Typography sx={{ fontSize: '0.8rem', color: C.muted }}>Cuando se carguen sus equipos y posiciones, aquí aparecerán la semana, la rotación y las actividades.</Typography>
+          </Box>
         )}
 
         {equipo && k && (
@@ -883,4 +894,9 @@ function TurnosPage() {
   );
 }
 
-export default TurnosPage;
+// Ingenieros de mesa o de campo: cada grupo tiene sus propios equipos; al cambiar de grupo la vista empieza de cero
+export default function TurnosRuta() {
+  const { tipo: tipoRuta } = useParams();
+  const tipo = tipoRuta === 'campo' ? 'campo' : 'mesa';
+  return <TurnosPage key={tipo} tipo={tipo} />;
+}
