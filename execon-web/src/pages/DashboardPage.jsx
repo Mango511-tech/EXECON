@@ -445,7 +445,7 @@ function IsmCell({ value }) {
 }
 
 /* ===================== PÁGINA PRINCIPAL ===================== */
-// embedded: se muestra dentro de la pestaña Tendencias del Centro de operaciones
+// embedded: se muestra en Vista General > Tendencias
 // (sin el layout propio ni las tarjetas de estatus, que ya están en la vista Hoy).
 function DashboardPage({ embedded = false }) {
   const Contenedor = embedded ? Box : DashboardLayout;

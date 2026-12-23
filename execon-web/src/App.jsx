@@ -195,6 +195,15 @@ function App() {
       />
 
       <Route
+        path="/dashboard/tendencias"
+        element={
+          <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>
+            <CentroOperacionesPage vista="tendencias" />
+          </RutaProtegida>
+        }
+      />
+
+      <Route
         path="/distribucion-onsite"
         element={
           <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>

@@ -487,9 +487,8 @@ function VistaHoy({ datos, turno, setParam }) {
 }
 
 /* ===================== Página ===================== */
-function CentroOperacionesPage() {
+function CentroOperacionesPage({ vista = 'hoy' }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const vista = searchParams.get('vista') === 'tendencias' ? 'tendencias' : 'hoy';
   const turno = searchParams.get('turno') || '';
 
   const [datosServidor, setDatos] = useState(null);
@@ -536,12 +535,6 @@ function CentroOperacionesPage() {
   // Se actualiza al instante por eventos del servidor, solo en la vista Hoy
   useEnVivo(useCallback(() => { if (vista === 'hoy') cargar(true); }, [cargar, vista]));
 
-  const tabSx = (activa) => ({
-    px: 0.25, pb: 0.75, mr: 3, border: 0, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit',
-    fontSize: '0.84rem', fontWeight: activa ? 700 : 500, color: activa ? C.navy : C.muted,
-    borderBottom: `2px solid ${activa ? C.navy : 'transparent'}`,
-  });
-
   const esHoy = vista === 'hoy';
 
   return (
@@ -554,11 +547,6 @@ function CentroOperacionesPage() {
           minHeight: esHoy ? { lg: 620 } : 0,
         }}
       >
-        <Box sx={{ display: 'flex', borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
-          <Box component="button" type="button" onClick={() => setParam('vista', '')} sx={tabSx(esHoy)}>Hoy</Box>
-          <Box component="button" type="button" onClick={() => setParam('vista', 'tendencias')} sx={tabSx(!esHoy)}>Tendencias</Box>
-        </Box>
-
         {esHoy ? (
           <>
             {error && (

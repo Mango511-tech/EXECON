@@ -5,6 +5,7 @@ import {
   CheckOutlined,
   DashboardOutlined,
   TaskAltOutlined,
+  TrendingUpOutlined,
   EngineeringOutlined,
   ExpandMoreOutlined,
   SupportAgentOutlined,
@@ -228,7 +229,13 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
         {
           label: t('navOperations'),
           items: [
-            { text: t('navGeneral'), icon: <GridViewOutlined />, path: '/dashboard' },
+            {
+              text: t('navGeneral'), icon: <GridViewOutlined />, path: '/dashboard',
+              children: [
+                { text: t('navGeneral'), icon: <DashboardOutlined />, path: '/dashboard', end: true },
+                { text: t('navTrends'), icon: <TrendingUpOutlined />, path: '/dashboard/tendencias' },
+              ],
+            },
             { text: t('navDistribution'), icon: <AssignmentOutlined />, path: '/distribucion-onsite' },
           ],
         },
