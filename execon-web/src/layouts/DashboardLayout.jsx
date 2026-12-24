@@ -17,6 +17,7 @@ import {
   LogoutOutlined,
   QueryBuilderOutlined,
   SettingsOutlined,
+  SummarizeOutlined,
 } from '@mui/icons-material';
 
 import {
@@ -74,6 +75,37 @@ function NavLabel({ text }) {
   );
 }
 
+/* Estilo compartido por los elementos del menú */
+const navItemSx = {
+  position: 'relative',
+  borderRadius: 1.5,
+  px: { xs: 1, md: 1.5 },
+  justifyContent: { xs: 'center', md: 'flex-start' },
+  color: NAV_TOKENS.idle,
+  transition: 'background-color 160ms ease, color 160ms ease',
+  '&:hover': {
+    bgcolor: 'rgba(255, 255, 255, 0.06)',
+    color: '#E2E8F0',
+  },
+  '&.active': {
+    background: `linear-gradient(90deg, ${NAV_TOKENS.activeFrom} 0%, ${NAV_TOKENS.activeTo} 100%)`,
+    color: '#FFFFFF',
+    '& .nav-icon': { color: NAV_TOKENS.accentSoft },
+    '&::before': {
+      content: '""',
+      position: 'absolute',
+      left: -8,
+      top: '22%',
+      height: '56%',
+      width: 3.5,
+      borderRadius: 4,
+      bgcolor: NAV_TOKENS.accent,
+      boxShadow: `0 0 12px ${NAV_TOKENS.accent}`,
+      pointerEvents: 'none',
+    },
+  },
+};
+
 /* Elemento de navegación */
 function NavItem({ item, sub = false }) {
   return (
@@ -84,41 +116,15 @@ function NavItem({ item, sub = false }) {
         end={item.end}
         title={item.text}
         sx={{
-          position: 'relative',
-          borderRadius: 1.5,
+          ...navItemSx,
           py: sub ? 0.75 : 1.05,
-          px: { xs: 1, md: 1.5 },
-          justifyContent: { xs: 'center', md: 'flex-start' },
-          color: NAV_TOKENS.idle,
-          transition: 'background-color 160ms ease, color 160ms ease',
-          '&:hover': {
-            bgcolor: 'rgba(255, 255, 255, 0.06)',
-            color: '#E2E8F0',
-          },
-          '&.active': {
-            background: `linear-gradient(90deg, ${NAV_TOKENS.activeFrom} 0%, ${NAV_TOKENS.activeTo} 100%)`,
-            color: '#FFFFFF',
-            '& .nav-icon': { color: NAV_TOKENS.accentSoft },
-            '&::before': {
-              content: '""',
-              position: 'absolute',
-              left: -8,
-              top: '22%',
-              height: '56%',
-              width: 3.5,
-              borderRadius: 4,
-              bgcolor: NAV_TOKENS.accent,
-              boxShadow: `0 0 12px ${NAV_TOKENS.accent}`,
-              pointerEvents: 'none',
-            },
-          },
         }}
       >
         <ListItemIcon
           className="nav-icon"
           sx={{
             color: 'inherit',
-            minWidth: { xs: 0, md: sub ? 30 : 36 },
+            minWidth: { xs: 0, md: sub ? 26 : 36 },
             justifyContent: 'center',
             '& svg': { fontSize: sub ? 17 : 19 },
           }}
@@ -140,35 +146,82 @@ function NavItem({ item, sub = false }) {
   );
 }
 
-// Elemento desplegable: al darle clic muestra sus opciones; abierto si estás en una de ellas
+// Cada página monta su propio layout: aquí se recuerda qué grupos dejó abiertos o cerrados el usuario
+const gruposAbiertos = new Map();
+let ultimaApertura = { path: '', hora: 0 };
+
+const DURACION_MENU = '180ms';
+
+// Elemento desplegable. Con `enlace`, el botón abre su propia vista y despliega las opciones;
+// la flecha siempre abre o contrae, aunque estés dentro de una de ellas.
 function NavGrupo({ item }) {
   const { pathname } = useLocation();
-  const dentro = item.children.some((c) => pathname.startsWith(c.path));
-  const [abierto, setAbierto] = useState(dentro);
-  const visible = abierto || dentro;
+  const navigate = useNavigate();
+  const enSuVista = pathname === item.path;
+  const dentro = enSuVista || item.children.some((c) => pathname.startsWith(c.path));
+  const [abierto, setAbierto] = useState(() => gruposAbiertos.get(item.path) ?? dentro);
+  // Si se acaba de abrir al cambiar de página, la animación corre en la página nueva
+  const [entrando] = useState(() => ultimaApertura.path === item.path && Date.now() - ultimaApertura.hora < 600);
+  const activo = (item.enlace && enSuVista) || (dentro && !abierto);
+
+  const cambiar = (valor) => {
+    gruposAbiertos.set(item.path, valor);
+    setAbierto(valor);
+  };
+  const alternar = () => cambiar(!abierto);
+  const alHacerClic = () => {
+    if (!item.enlace || enSuVista) {
+      alternar();
+      return;
+    }
+    if (!abierto) ultimaApertura = { path: item.path, hora: Date.now() };
+    cambiar(true);
+    navigate(item.path);
+  };
+
   return (
     <>
       <ListItem disablePadding sx={{ mb: 0.25 }}>
         <ListItemButton
-          onClick={() => setAbierto(!visible)} title={item.text} aria-expanded={visible}
-          sx={{
-            borderRadius: 1.5, py: 1.05, px: { xs: 1, md: 1.5 }, justifyContent: { xs: 'center', md: 'flex-start' },
-            color: dentro ? '#FFFFFF' : NAV_TOKENS.idle,
-            '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.06)', color: '#E2E8F0' },
-          }}
+          onClick={alHacerClic} title={item.text} aria-expanded={abierto} aria-current={item.enlace && enSuVista ? 'page' : undefined}
+          className={activo ? 'active' : undefined}
+          sx={{ ...navItemSx, py: 1.05, pr: { xs: 1, md: 4.5 }, ...(dentro && { color: '#FFFFFF' }) }}
         >
           <ListItemIcon className="nav-icon" sx={{ color: dentro ? NAV_TOKENS.accentSoft : 'inherit', minWidth: { xs: 0, md: 36 }, justifyContent: 'center', '& svg': { fontSize: 19 } }}>
             {item.icon}
           </ListItemIcon>
           <ListItemText primary={item.text} sx={{ display: { xs: 'none', md: 'block' } }} slotProps={{ primary: { fontSize: '0.83rem', fontWeight: 600 } }} />
-          <ExpandMoreOutlined sx={{ display: { xs: 'none', md: 'block' }, fontSize: 18, transition: 'transform 160ms ease', transform: visible ? 'rotate(180deg)' : 'none' }} />
         </ListItemButton>
+        <IconButton
+          size="small" onClick={alternar} aria-label={item.text} aria-expanded={abierto}
+          sx={{
+            display: { xs: 'none', md: 'inline-flex' }, position: 'absolute', right: 6, top: '50%', mt: '-13px', width: 26, height: 26,
+            color: dentro ? '#FFFFFF' : NAV_TOKENS.idle, '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.1)' },
+          }}
+        >
+          <ExpandMoreOutlined sx={{ fontSize: 18, transition: `transform ${DURACION_MENU} ease`, transform: abierto ? 'rotate(180deg)' : 'none' }} />
+        </IconButton>
       </ListItem>
-      {visible && (
-        <Box sx={{ pl: { xs: 0, md: 2.25 } }}>
+      {/* Animación solo con CSS, sin medir alturas con JavaScript */}
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateRows: abierto ? '1fr' : '0fr',
+          opacity: abierto ? 1 : 0,
+          visibility: abierto ? 'visible' : 'hidden',
+          transition: `grid-template-rows ${DURACION_MENU} ease, opacity ${DURACION_MENU} ease, visibility ${DURACION_MENU}`,
+          ...(entrando && {
+            animation: `navAbrir ${DURACION_MENU} ease`,
+            '@keyframes navAbrir': { from: { gridTemplateRows: '0fr', opacity: 0 } },
+          }),
+          '@media (prefers-reduced-motion: reduce)': { transition: 'none', animation: 'none' },
+        }}
+      >
+        {/* El margen negativo deja ver la marca verde del elemento activo, que sale 8px a la izquierda */}
+        <Box sx={{ minHeight: 0, overflow: 'hidden', ml: -1, pl: { xs: 1, md: 2.25 } }}>
           {item.children.map((c) => <NavItem key={c.path} item={c} sub />)}
         </Box>
-      )}
+      </Box>
     </>
   );
 }
@@ -230,9 +283,8 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
           label: t('navOperations'),
           items: [
             {
-              text: t('navGeneral'), icon: <GridViewOutlined />, path: '/dashboard',
+              text: t('navGeneral'), icon: <GridViewOutlined />, path: '/dashboard', enlace: true,
               children: [
-                { text: t('navGeneral'), icon: <DashboardOutlined />, path: '/dashboard', end: true },
                 { text: t('navTrends'), icon: <TrendingUpOutlined />, path: '/dashboard/tendencias' },
               ],
             },
@@ -242,7 +294,12 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
         {
           label: t('navPersonnel'),
           items: [
-            { text: t('navPlanning'), icon: <CalendarMonthOutlined />, path: '/planeacion' },
+            {
+              text: t('navPlanning'), icon: <CalendarMonthOutlined />, path: '/planeacion', enlace: true,
+              children: [
+                { text: t('navPlanningSummary'), icon: <SummarizeOutlined />, path: '/planeacion/resumen' },
+              ],
+            },
             {
               text: t('navShifts'), icon: <QueryBuilderOutlined />, path: '/turnos',
               children: [

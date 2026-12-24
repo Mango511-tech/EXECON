@@ -230,6 +230,15 @@ function App() {
         }
       />
 
+      <Route
+        path="/planeacion/resumen"
+        element={
+          <RutaProtegida rolesPermitidos={ROLES_SUPERVISOR}>
+            <PlanningPage vista="resumen" />
+          </RutaProtegida>
+        }
+      />
+
       <Route path="/turnos" element={<Navigate to="/turnos/mesa" replace />} />
       <Route
         path="/turnos/:tipo"

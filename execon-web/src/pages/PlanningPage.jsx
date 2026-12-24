@@ -26,7 +26,6 @@ import {
 import dayjs from 'dayjs';
 import 'dayjs/locale/es-mx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 
 import api from '../api/client';
 import { AVATAR_COLORES, C, cardSx } from '../components/centro/tokens';
@@ -599,9 +598,8 @@ function PanelRegistro({ abierto, onClose, agentes, onGuardado, onMensaje, fecha
 }
 
 /* ===================== Página ===================== */
-function PlanningPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const vista = searchParams.get('vista') === 'resumen' ? 'resumen' : 'calendario';
+// vista: 'calendario' | 'resumen' (Resumen por periodo, desde el menú lateral)
+function PlanningPage({ vista = 'calendario' }) {
   const { preferences } = usePreferences();
   const locale = preferences?.idioma === 'en-US' ? 'en-US' : 'es-MX';
 
@@ -668,14 +666,6 @@ function PlanningPage() {
     setMes(nuevo.startOf('month'));
   };
 
-  const setVista = (v) => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      if (v === 'resumen') next.set('vista', 'resumen'); else next.delete('vista');
-      return next;
-    }, { replace: true });
-  };
-
   // Ausencias por día del mes (solo ISM/MESA activos que aparecen en el calendario)
   const idsAgentes = useMemo(() => new Set(agentes.map((a) => Number(a.id))), [agentes]);
   const porDia = useMemo(() => {
@@ -730,7 +720,6 @@ function PlanningPage() {
   const fmtDiaMes = new Intl.DateTimeFormat(locale, { weekday: 'short', day: 'numeric', month: 'short' });
   const textoMes = `${new Intl.DateTimeFormat(locale, { month: 'long' }).format(mes.toDate())} ${mes.year()}`;
   const nombreMes = textoMes.charAt(0).toUpperCase() + textoMes.slice(1);
-  const hastaHoy = (serie) => (hoyIdx != null ? serie.slice(0, hoyIdx + 1) : serie);
   const colorMinimo = k.minimo ? C.navy : C.faint;
 
   const exportarMes = async () => {
@@ -748,20 +737,9 @@ function PlanningPage() {
   const selector = <Segmentos valor={modo} onChange={setModo} opciones={[['mes', 'Mes'], ['persona', 'Por persona']]} />;
   const onMensaje = useCallback((m) => setMensaje(m), []);
 
-  const tabSx = (activa) => ({
-    px: 0.25, pb: 0.75, mr: 3, border: 0, bgcolor: 'transparent', cursor: 'pointer', font: 'inherit',
-    fontSize: '0.84rem', fontWeight: activa ? 700 : 500, color: activa ? C.navy : C.muted,
-    borderBottom: `2px solid ${activa ? C.navy : 'transparent'}`,
-  });
-
   return (
     <DashboardLayout>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
-        <Box sx={{ display: 'flex', borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
-          <Box component="button" type="button" onClick={() => setVista('calendario')} sx={tabSx(vista === 'calendario')}>Calendario</Box>
-          <Box component="button" type="button" onClick={() => setVista('resumen')} sx={tabSx(vista === 'resumen')}>Resumen por periodo</Box>
-        </Box>
-
         {errorCarga && (
           <Alert severity="error" icon={<ErrorOutlineOutlined />} onClose={() => setErrorCarga('')} sx={{ borderRadius: 2, flexShrink: 0 }}>
             {errorCarga}
@@ -775,28 +753,23 @@ function PlanningPage() {
             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.9fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
                 label="Fuera hoy" value={k.fueraHoy ?? '—'} extra={k.fueraHoy != null ? `/ ${plantilla}` : null} color={C.blue}
-                serie={hastaHoy(porDia.map((d) => d.fuera))} serieTitulo="Fuera por día · este mes"
                 foot={k.fueraHoy == null ? 'Viendo otro mes' : k.nombresHoy.length ? k.nombresHoy.join(', ') : 'Todos disponibles'}
               />
               <Kpi
                 label="Vacaciones" value={k.diasVac} extra="días" color={C.blue}
-                serie={porDia.map((d) => d.vac)} serieTitulo="En vacaciones por día · este mes"
                 foot={`${k.personasVac} ${k.personasVac === 1 ? 'persona' : 'personas'} · en el mes`}
               />
               <Kpi
                 label="En proyecto" value={k.proyectoSemana} color={C.orange}
-                serie={porDia.map((d) => d.proy)} serieTitulo="En proyecto por día · este mes"
                 foot={hoyIdx != null ? 'Esta semana' : 'Primera semana del mes'}
               />
               <Kpi
                 label="Menos disponibles" value={k.minimo ? k.minimo.valor : '—'} extra={k.minimo ? `/ ${plantilla}` : null} color={colorMinimo === C.brandGreen ? C.green : colorMinimo}
-                serie={cobertura} serieTitulo="Disponibles por día · este mes"
                 foot={k.minimo ? fmtDiaMes.format(k.minimo.dia.toDate()) : 'Sin días hábiles'}
                 footColor={colorMinimo === C.red ? C.redText : C.muted}
               />
               <Kpi
                 label="Días fuera" value={k.diasVac + k.diasProy} color={C.purple}
-                serie={porDia.map((d) => d.fuera)} serieTitulo="Personas fuera por día · este mes"
                 foot="Vacaciones + proyecto · mes"
               />
               <AccionesCard
