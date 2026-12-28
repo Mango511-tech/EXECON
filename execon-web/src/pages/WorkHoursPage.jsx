@@ -24,28 +24,12 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import api from '../api/client';
+import { AVATAR_COLORES, C as C_BASE, MONO, cardSx, rotuloSx } from '../components/centro/tokens';
 import useEnVivo from '../hooks/useEnVivo';
 import DashboardLayout from '../layouts/DashboardLayout';
 
 /* ===================== Constantes de diseño (paleta Execon) ===================== */
-const C = {
-  navy: '#003359',
-  green: '#16A34A',
-  greenText: '#0E9F6E',
-  brandGreen: '#8CC63F',
-  orange: '#F59E0B',
-  orangeDark: '#D97706',
-  orangeText: '#B45309',
-  blue: '#1D6FB8',
-  text: '#0F172A',
-  secondary: '#475569',
-  muted: '#64748B',
-  faint: '#94A3B8',
-  border: '#E2E8F0',
-  track: '#EEF2F6',
-  soft: '#F8FAFC',
-};
-const MONO = '"JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace';
+const C = { ...C_BASE, greenText: '#0E9F6E', orangeText: '#B45309' };
 
 const JORNADA_MINUTOS = 9 * 60;
 const HORA_META_ENTRADA = 8 * 60; // 08:00
@@ -60,18 +44,6 @@ const ESTADOS = {
   no: { label: 'No cumplió', bg: '#FDF3E3', fg: C.orangeText, bar: C.orange },
   cur: { label: 'En curso', bg: '#E8F1FB', fg: C.blue, bar: C.blue },
   none: { label: 'Sin registro', bg: C.track, fg: C.muted, bar: '#CBD5E1' },
-};
-
-const AVATAR_COLORES = [
-  ['#DBEAFE', '#1D4ED8'], ['#E0F2FE', '#0369A1'], ['#DCFCE7', '#15803D'], ['#EDE9FE', '#6D28D9'],
-  ['#FCE7F3', '#BE185D'], ['#FFEDD5', '#C2410C'], ['#CCFBF1', '#0F766E'], ['#E0E7FF', '#4338CA'],
-];
-
-const cardSx = {
-  bgcolor: '#FFFFFF',
-  border: `1px solid ${C.border}`,
-  borderRadius: '12px',
-  boxShadow: '0 1px 3px rgba(15,23,42,.05)',
 };
 
 /* ===================== Utilidades ===================== */
@@ -125,10 +97,10 @@ const pctLinea = (min) => Math.min(100, Math.max(0, ((min - LINEA_INICIO) / LINE
 /* ===================== Piezas de UI ===================== */
 function Kpi({ label, value, extra, color, valueColor, progress, barColor, meta, foot, footColor }) {
   return (
-    <Box sx={{ ...cardSx, p: 2, minWidth: 0 }}>
+    <Box className="kpi" sx={{ ...cardSx, p: 2, minWidth: 0 }}>
       <Stack direction="row" spacing={0.9} sx={{ alignItems: 'center' }}>
-        <Box sx={{ width: 3, height: 12, borderRadius: 2, bgcolor: color }} />
-        <Typography noWrap sx={{ color: C.muted, fontSize: '0.66rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+        <Box className="kpi-marca" sx={{ width: 3, height: 12, borderRadius: 2, bgcolor: color }} />
+        <Typography noWrap sx={{ ...rotuloSx, color: C.muted, fontSize: 'var(--x-rotulo, 0.66rem)' }}>
           {label}
         </Typography>
       </Stack>
@@ -152,7 +124,7 @@ function LiveCard({ onExport }) {
       <Button
         variant="contained" disableElevation onClick={onExport}
         startIcon={<DownloadOutlined sx={{ fontSize: 16 }} />}
-        sx={{ height: 34, fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap', bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
+        sx={{ height: 34, fontWeight: 600, fontSize: '0.78rem', whiteSpace: 'nowrap', bgcolor: C.navy, '&:hover': { bgcolor: C.navyDark } }}
       >
         Exportar Excel
       </Button>
@@ -408,7 +380,7 @@ export default function WorkHoursPage() {
 
   const nowPct = esHoy ? pctLinea(ahora) : null;
 
-  const thSx = { fontSize: '0.64rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', whiteSpace: 'nowrap' };
+  const thSx = { ...rotuloSx, color: C.muted, whiteSpace: 'nowrap' };
 
   return (
     <DashboardLayout>
@@ -416,7 +388,7 @@ export default function WorkHoursPage() {
         {error && <Alert severity="error" onClose={() => setError('')} sx={{ mb: 2, borderRadius: 2 }}>{error}</Alert>}
 
         {/* KPIs + tarjeta En vivo */}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)', xl: 'repeat(5, minmax(0, 1fr)) minmax(0, 0.8fr)' }, gap: 1.5, mb: 2 }}>
+        <Box className="tira-kpi" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', lg: 'repeat(3, 1fr)', xl: 'repeat(5, minmax(0, 1fr)) minmax(0, 0.8fr)' }, gap: 1.5, mb: 2 }}>
           <Kpi
             label="Con registro" value={stats.con} extra={`/ ${stats.total}`} color={C.navy} valueColor={C.text}
             progress={stats.total ? stats.con / stats.total : 0}

@@ -28,7 +28,7 @@ import 'dayjs/locale/es-mx';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import api from '../api/client';
-import { AVATAR_COLORES, C, cardSx } from '../components/centro/tokens';
+import { AVATAR_COLORES, C, cardSx, rotuloSx } from '../components/centro/tokens';
 import { Avatar, Buscador, Etiqueta, Kpi, Segmentos, Titulo } from '../components/centro/ui';
 import { usePreferences } from '../context/PreferencesContext';
 import DashboardLayout from '../layouts/DashboardLayout';
@@ -87,7 +87,7 @@ function AccionesCard({ mes, onPrev, onNext, onHoy, onNuevo, onExportar, exporta
         <Button
           size="small" variant="contained" disableElevation onClick={onNuevo}
           startIcon={<AddOutlined sx={{ fontSize: 16 }} />}
-          sx={{ ...btnSx, flex: 1, minWidth: 0, bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
+          sx={{ ...btnSx, flex: 1, minWidth: 0, bgcolor: C.navy, '&:hover': { bgcolor: C.navyDark } }}
         >
           Registrar ausencia
         </Button>
@@ -440,7 +440,7 @@ function ResumenPeriodo({ onMensaje }) {
     }
   };
 
-  const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', textAlign: 'left', px: 2, py: 0.9, bgcolor: C.soft, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0 };
+  const th = { ...rotuloSx, color: C.muted, textAlign: 'left', px: 2, py: 0.9, bgcolor: C.soft, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0 };
   const td = { px: 2, py: 0.8, fontSize: '0.8rem', color: C.secondary, borderBottom: `1px solid ${C.track}` };
   const fechaSx = { width: 160, '& .MuiOutlinedInput-root': { height: 30, fontSize: '0.78rem', bgcolor: '#FFFFFF' } };
 
@@ -588,7 +588,7 @@ function PanelRegistro({ abierto, onClose, agentes, onGuardado, onMensaje, fecha
         <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
           <Button onClick={onClose} sx={{ textTransform: 'none', color: C.muted, fontWeight: 700 }}>Cancelar</Button>
           <Button type="submit" variant="contained" disableElevation disabled={guardando}
-            sx={{ bgcolor: C.navy, textTransform: 'none', fontWeight: 700, '&:hover': { bgcolor: '#002642' } }}>
+            sx={{ bgcolor: C.navy, textTransform: 'none', fontWeight: 700, '&:hover': { bgcolor: C.navyDark } }}>
             {guardando ? <CircularProgress size={18} color="inherit" /> : 'Guardar registro'}
           </Button>
         </Stack>
@@ -739,7 +739,7 @@ function PlanningPage({ vista = 'calendario' }) {
 
   return (
     <DashboardLayout>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px - var(--x-barra, 0px))' }, minHeight: { lg: 620 } }}>
         {errorCarga && (
           <Alert severity="error" icon={<ErrorOutlineOutlined />} onClose={() => setErrorCarga('')} sx={{ borderRadius: 2, flexShrink: 0 }}>
             {errorCarga}
@@ -750,7 +750,7 @@ function PlanningPage({ vista = 'calendario' }) {
           <ResumenPeriodo onMensaje={onMensaje} />
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.9fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box className="tira-kpi" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.9fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
                 label="Fuera hoy" value={k.fueraHoy ?? '—'} extra={k.fueraHoy != null ? `/ ${plantilla}` : null} color={C.blue}
                 foot={k.fueraHoy == null ? 'Viendo otro mes' : k.nombresHoy.length ? k.nombresHoy.join(', ') : 'Todos disponibles'}

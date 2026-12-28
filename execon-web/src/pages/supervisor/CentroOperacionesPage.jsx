@@ -20,10 +20,11 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { useSearchParams } from 'react-router-dom';
 
 import api from '../../api/client';
+import useEncargo from '../../hooks/useEncargo';
 import useEnVivo from '../../hooks/useEnVivo';
 import useRelojLocal from '../../hooks/useRelojLocal';
 import DashboardLayout from '../../layouts/DashboardLayout';
-import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
+import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, rotuloSx, minutosTexto } from '../../components/centro/tokens';
 import { Avatar, ChipPrioridad, Etiqueta, Kpi, Titulo } from '../../components/centro/ui';
 import { tituloTask } from '../../components/centro/incidentesUtil';
 
@@ -96,7 +97,7 @@ function EstatusIngenieros({ ingenieros, filtro, setFiltro, filtros, turno, setP
     return ingenieros.filter((r) => (!filtro || r.estatus === filtro) && (!q || String(r.nombre).toLowerCase().includes(q)));
   }, [ingenieros, filtro, busqueda]);
 
-  const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', whiteSpace: 'nowrap', textAlign: 'left', px: 1.5, py: 0.75, borderBottom: `1px solid ${C.border}`, bgcolor: C.soft, position: 'sticky', top: 0, zIndex: 1 };
+  const th = { ...rotuloSx, color: C.muted, whiteSpace: 'nowrap', textAlign: 'left', px: 1.5, py: 0.75, borderBottom: `1px solid ${C.border}`, bgcolor: C.soft, position: 'sticky', top: 0, zIndex: 1 };
   const td = { px: 1.5, py: 0.6, borderBottom: `1px solid ${C.track}`, fontSize: '0.78rem', color: C.text, verticalAlign: 'middle' };
 
   return (
@@ -404,6 +405,11 @@ function DetalleIngeniero({ ingeniero, onClose }) {
 /* ===================== Vista "Hoy" ===================== */
 function VistaHoy({ datos, turno, setParam }) {
   const [seleccionado, setSeleccionado] = useState(null);
+  // Ingeniero elegido en el buscador de la barra superior
+  useEncargo(useCallback((e) => {
+    const i = datos.ingenieros.findIndex((r) => r.id === e.ingeniero);
+    if (i >= 0) setSeleccionado({ ...datos.ingenieros[i], color: AVATAR_COLORES[i % AVATAR_COLORES.length] });
+  }, [datos.ingenieros]));
   const [filtro, setFiltro] = useState(null);
   const alternar = (k) => () => setFiltro((f) => (f === k ? null : k));
 
@@ -427,7 +433,7 @@ function VistaHoy({ datos, turno, setParam }) {
 
   return (
     <>
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr))' }, gap: 1.25, flexShrink: 0 }}>
+      <Box className="tira-kpi" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, minmax(0, 1fr))', lg: 'repeat(6, minmax(0, 1fr))' }, gap: 1.25, flexShrink: 0 }}>
         <Kpi
           label="Activos" value={resumen.activos} extra={`/ ${resumen.plantilla}`} color={C.navy}
           serie={serieActivos} serieTitulo="Trabajando por hora · hoy"
@@ -543,7 +549,7 @@ function CentroOperacionesPage({ vista = 'hoy' }) {
       <Box
         sx={{
           display: 'flex', flexDirection: 'column', gap: 1.5,
-          height: esHoy ? { lg: 'calc(100vh - 32px)' } : 'auto',
+          height: esHoy ? { lg: 'calc(100vh - 32px - var(--x-barra, 0px))' } : 'auto',
           minHeight: esHoy ? { lg: 620 } : 0,
         }}
       >

@@ -38,18 +38,22 @@ import {
   Alert,
 } from '@mui/material';
 
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import BarraSuperior from '../components/BarraSuperior';
 import { usePreferences } from '../context/PreferencesContext';
 
 /* ===================== SISTEMA DE DISEÑO ===================== */
+// Variables CSS: index.css las cambia a menú claro para el administrador
 const NAV_TOKENS = {
-  accent: '#10B981',
-  accentSoft: '#5EEAD4',
-  activeFrom: 'rgba(29, 111, 184, 0.30)',
-  activeTo: 'rgba(29, 111, 184, 0.08)',
-  idle: '#A9BCCF',
-  label: '#5B7396',
+  accent: 'var(--nav-marca, #10B981)',
+  accentSoft: 'var(--nav-icono, #5EEAD4)',
+  activo: 'var(--nav-activo, linear-gradient(90deg, rgba(29, 111, 184, 0.30) 0%, rgba(29, 111, 184, 0.08) 100%))',
+  hover: 'var(--nav-hover, rgba(255, 255, 255, 0.06))',
+  fuerte: 'var(--nav-fuerte, #FFFFFF)',
+  idle: 'var(--nav-texto, #A9BCCF)',
+  label: 'var(--nav-rotulo, #5B7396)',
+  linea: 'var(--nav-linea, rgba(255, 255, 255, 0.07))',
 };
 
 /* Encabezado de sección del menú */
@@ -61,10 +65,10 @@ function NavLabel({ text }) {
         px: 2,
         pt: 2,
         pb: 0.75,
-        fontSize: '0.6rem',
-        fontWeight: 700,
-        letterSpacing: '0.14em',
-        textTransform: 'uppercase',
+        fontSize: 'var(--x-rotulo, 0.6rem)',
+        fontWeight: 'var(--x-rotulo-peso, 700)',
+        letterSpacing: 'var(--x-rotulo-espacio, 0.14em)',
+        textTransform: 'var(--x-rotulo-caja, uppercase)',
         color: NAV_TOKENS.label,
         userSelect: 'none',
       }}
@@ -83,12 +87,12 @@ const navItemSx = {
   color: NAV_TOKENS.idle,
   transition: 'background-color 160ms ease, color 160ms ease',
   '&:hover': {
-    bgcolor: 'rgba(255, 255, 255, 0.06)',
-    color: '#E2E8F0',
+    bgcolor: NAV_TOKENS.hover,
+    color: 'var(--nav-fuerte, #E2E8F0)',
   },
   '&.active': {
-    background: `linear-gradient(90deg, ${NAV_TOKENS.activeFrom} 0%, ${NAV_TOKENS.activeTo} 100%)`,
-    color: '#FFFFFF',
+    background: NAV_TOKENS.activo,
+    color: NAV_TOKENS.fuerte,
     '& .nav-icon': { color: NAV_TOKENS.accentSoft },
     '&::before': {
       content: '""',
@@ -99,7 +103,7 @@ const navItemSx = {
       width: 3.5,
       borderRadius: 4,
       bgcolor: NAV_TOKENS.accent,
-      boxShadow: `0 0 12px ${NAV_TOKENS.accent}`,
+      boxShadow: `var(--nav-brillo, 0 0 12px ${NAV_TOKENS.accent})`,
       pointerEvents: 'none',
     },
   },
@@ -184,7 +188,7 @@ function NavGrupo({ item }) {
         <ListItemButton
           onClick={alHacerClic} title={item.text} aria-expanded={abierto} aria-current={item.enlace && enSuVista ? 'page' : undefined}
           className={activo ? 'active' : undefined}
-          sx={{ ...navItemSx, py: 1.05, pr: { xs: 1, md: 4.5 }, ...(dentro && { color: '#FFFFFF' }) }}
+          sx={{ ...navItemSx, py: 1.05, pr: { xs: 1, md: 4.5 }, ...(dentro && { color: NAV_TOKENS.fuerte }) }}
         >
           <ListItemIcon className="nav-icon" sx={{ color: dentro ? NAV_TOKENS.accentSoft : 'inherit', minWidth: { xs: 0, md: 36 }, justifyContent: 'center', '& svg': { fontSize: 19 } }}>
             {item.icon}
@@ -195,7 +199,7 @@ function NavGrupo({ item }) {
           size="small" onClick={alternar} aria-label={item.text} aria-expanded={abierto}
           sx={{
             display: { xs: 'none', md: 'inline-flex' }, position: 'absolute', right: 6, top: '50%', mt: '-13px', width: 26, height: 26,
-            color: dentro ? '#FFFFFF' : NAV_TOKENS.idle, '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.1)' },
+            color: dentro ? NAV_TOKENS.fuerte : NAV_TOKENS.idle, '&:hover': { bgcolor: 'var(--nav-hover, rgba(255, 255, 255, 0.1))' },
           }}
         >
           <ExpandMoreOutlined sx={{ fontSize: 18, transition: `transform ${DURACION_MENU} ease`, transform: abierto ? 'rotate(180deg)' : 'none' }} />
@@ -244,6 +248,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
   const userStored = getStoredUser();
   const isDistributor = variant === 'distributor';
   const isIsm = variant === 'ism';
+  const esAdmin = !isDistributor && !isIsm;
   const homePath = isDistributor ? '/distribuidor' : isIsm ? '/ism' : '/dashboard';
 
   const nombreUsuario =
@@ -317,6 +322,13 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
         },
       ];
 
+  // Colores y barra superior del administrador (index.css)
+  useLayoutEffect(() => {
+    if (!esAdmin) return undefined;
+    document.documentElement.dataset.perfil = 'admin';
+    return () => { delete document.documentElement.dataset.perfil; };
+  }, [esAdmin]);
+
   const handleLogout = () => {
     if (preferences.confirmarCierreSesion && !window.confirm(t('confirmSignOut'))) return;
     sessionStorage.removeItem('execon_token');
@@ -335,11 +347,13 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
   };
 
   return (
+    <>
+    {esAdmin && <BarraSuperior nombre={nombreUsuario} inicial={inicial} rol={t('userRoleAdmin')} onSalir={handleLogout} textoSalir={t('navLogout')} />}
     <Box
       sx={{
         display: 'flex',
-        minHeight: '100vh',
-        bgcolor: 'background.default',
+        minHeight: 'calc(100vh - var(--x-barra, 0px))',
+        bgcolor: esAdmin ? 'var(--x-pagina)' : 'background.default',
       }}
     >
       {/* SIDEBAR CORPORATIVO */}
@@ -349,19 +363,19 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
         sx={{
           width: { xs: 72, md: 235 },
           flexShrink: 0,
-          height: '100vh',
+          height: 'calc(100vh - var(--x-barra, 0px))',
           position: 'sticky',
-          top: 0,
+          top: 'var(--x-barra, 0px)',
           display: 'flex',
           flexDirection: 'column',
-          borderRight: '1px solid rgba(255, 255, 255, 0.06)',
-          background: 'linear-gradient(180deg, #0A2540 0%, #071B30 100%)',
+          borderRight: '1px solid var(--nav-linea, rgba(255, 255, 255, 0.06))',
+          background: 'var(--nav-fondo, linear-gradient(180deg, #0A2540 0%, #071B30 100%))',
           borderRadius: 0,
           zIndex: 1100,
         }}
       >
-        {/* LOGO DE LA EMPRESA EN PNG (enlace al dashboard) */}
-        <Box
+        {/* LOGO (el administrador lo tiene en la barra superior) */}
+        {!esAdmin && <Box
           className="dashboard-brand"
           component={NavLink}
           to={homePath}
@@ -385,7 +399,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
               display: 'block',
             }}
           />
-        </Box>
+        </Box>}
 
         {/* NAVEGACIÓN AGRUPADA */}
         <Box
@@ -415,7 +429,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
         </Box>
 
         {/* PIE: CONFIGURACIÓN + USUARIO + CERRAR SESIÓN */}
-        <Box sx={{ p: 1.5, pt: 1.25, borderTop: '1px solid rgba(255,255,255,0.07)' }}>
+        <Box sx={{ p: 1.5, pt: 1.25, borderTop: `1px solid ${NAV_TOKENS.linea}` }}>
           <ListItemButton
             id="dashboard-settings-button"
             onClick={(event) => {
@@ -427,15 +441,15 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
             aria-expanded={settingsOpen ? 'true' : undefined}
             sx={{
               borderRadius: 1.5,
-              mb: 1.25,
+              mb: esAdmin ? 0 : 1.25,
               py: 0.9,
               px: { xs: 1, md: 1.5 },
               justifyContent: { xs: 'center', md: 'flex-start' },
               color: NAV_TOKENS.idle,
-              '&:hover': { bgcolor: 'rgba(255,255,255,0.06)', color: '#E2E8F0' },
+              '&:hover': { bgcolor: NAV_TOKENS.hover, color: 'var(--nav-fuerte, #E2E8F0)' },
               '&.active': {
-                background: `linear-gradient(90deg, ${NAV_TOKENS.activeFrom} 0%, ${NAV_TOKENS.activeTo} 100%)`,
-                color: '#FFFFFF',
+                background: NAV_TOKENS.activo,
+                color: NAV_TOKENS.fuerte,
                 '& .nav-icon': { color: NAV_TOKENS.accentSoft },
               },
             }}
@@ -549,7 +563,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
             </MenuItem>
           </Menu>
 
-          <Stack
+          {!esAdmin && <Stack
             direction="row"
             spacing={1.25}
             sx={{
@@ -608,7 +622,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
                 <LogoutOutlined sx={{ fontSize: 16 }} />
               </IconButton>
             </Tooltip>
-          </Stack>
+          </Stack>}
         </Box>
       </Paper>
 
@@ -617,6 +631,7 @@ function DashboardLayout({ children, variant = 'supervisor' }) {
         {children}
       </Box>
     </Box>
+    </>
   );
 }
 

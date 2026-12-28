@@ -25,7 +25,7 @@ import api from '../../api/client';
 import { CAUSE_CODES } from '../../components/centro/causeCodes';
 import { ChipEstatusInc, ChipEstatusIsm, LineaTiempo } from '../../components/centro/incidentes';
 import { ESTATUS_ISM, ubicacionDe } from '../../components/centro/incidentesUtil';
-import { C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
+import { C, MONO, PRIORIDAD, cardSx, rotuloSx, minutosTexto } from '../../components/centro/tokens';
 import { ChipPrioridad, Etiqueta, Kpi, Titulo } from '../../components/centro/ui';
 import useEnVivo from '../../hooks/useEnVivo';
 import useRelojLocal from '../../hooks/useRelojLocal';
@@ -63,7 +63,7 @@ const ACTIVIDAD_POR_ESTATUS_ICM = { campo: 'En campo', comida: 'Comida' };
 // Sin la columna actividad (antes de la migración 009) el historial solo trae el estatus de la BD
 
 const panelSx = { ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, overflow: 'hidden' };
-const botonSx = { bgcolor: C.navy, fontWeight: 700, textTransform: 'none', '&:hover': { bgcolor: '#002642' } };
+const botonSx = { bgcolor: C.navy, fontWeight: 700, textTransform: 'none', '&:hover': { bgcolor: C.navyDark } };
 const concluirSx = { ...botonSx, bgcolor: C.greenText, '&:hover': { bgcolor: '#0A5F34' } };
 const vacioSx = { textAlign: 'center', px: 2, py: 5, fontSize: '0.8rem', color: C.muted };
 
@@ -341,7 +341,7 @@ function Tabla({ abiertos, apoyo, cola, esIcm, onVer }) {
   );
   const historial = false; // el histórico está en Mis tareas (menú)
   const ancho = { display: { xs: 'none', md: 'table-cell' } };
-  const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: 1.25, py: 0.8, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
+  const th = { ...rotuloSx, color: C.muted, bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: 1.25, py: 0.8, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
   const td = { px: 1.25, py: 0.95, borderBottom: `1px solid ${C.track}`, whiteSpace: 'nowrap', fontSize: '0.77rem', color: C.secondary };
   return (
     <Box sx={{ ...panelSx, flex: 1 }}>
@@ -612,7 +612,7 @@ export default function IsmMesaDashboardPage() {
 
   return (
     <IsmLayout>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 640 } }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px - var(--x-barra, 0px))' }, minHeight: { lg: 640 } }}>
         {error && (
           <Alert severity="error" icon={<ErrorOutlineOutlined />} sx={{ borderRadius: 2, flexShrink: 0 }}
             action={<Button color="inherit" size="small" onClick={() => cargar()}>{tx('Reintentar', 'Retry')}</Button>}>

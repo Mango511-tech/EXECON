@@ -60,3 +60,98 @@ h1, h2, h3, h4, h5, h6 {
 ::-webkit-scrollbar-thumb:hover {
   background: #94A3B8;
 }
+
+/* ===================== Administrador ===================== */
+html[data-perfil='admin'] {
+  --x-barra: 52px;
+  --x-navy: #004E72;
+  --x-navyDark: #00324B;
+  --x-blue: #0A6A98;
+  --x-brandGreen: #8ADB65;
+  --x-text: #0B2B3A;
+  --x-secondary: #3F5966;
+  --x-muted: #587380;
+  --x-faint: #8CA1AC;
+  --x-border: #D5E0E6;
+  --x-track: #E9F0F3;
+  --x-soft: #F4F8FA;
+  --x-radio: 8px;
+  --x-sombra: none;
+  --x-rotulo: 0.74rem;
+  --x-rotulo-peso: 600;
+  --x-rotulo-espacio: 0;
+  --x-rotulo-caja: none;
+  --x-avatar-fondo: #E1EEF4;
+  --x-avatar-texto: #004E72;
+  --x-P1-fondo: #C62828;
+  --x-P1-texto: #FFFFFF;
+  --x-P2-fondo: #FFD48A;
+  --x-P2-texto: #5B3600;
+  --x-P3-fondo: #CDEBDD;
+  --x-P3-texto: #0B4F36;
+  --x-P4-fondo: #E1E9ED;
+  --x-P4-texto: #3F5966;
+  --x-P5-fondo: #E1E9ED;
+  --x-P5-texto: #3F5966;
+  --x-pagina: #EEF3F6;
+  /* Menú lateral claro */
+  --nav-fondo: #FFFFFF;
+  --nav-linea: #D5E0E6;
+  --nav-texto: #3F5966;
+  --nav-fuerte: #004E72;
+  --nav-icono: #004E72;
+  --nav-activo: #E1EEF4;
+  --nav-hover: #F4F8FA;
+  --nav-marca: #8ADB65;
+  --nav-brillo: none;
+  --nav-rotulo: #587380;
+}
+
+html[data-perfil='admin'][data-theme='dark'] {
+  --x-pagina: var(--app-background);
+  --nav-fondo: #0B2433;
+  --nav-linea: rgba(255, 255, 255, 0.1);
+  --nav-texto: #B9CDD7;
+  --nav-fuerte: #FFFFFF;
+  --nav-icono: #8ADB65;
+  --nav-activo: rgba(255, 255, 255, 0.12);
+  --nav-hover: rgba(255, 255, 255, 0.07);
+  --nav-rotulo: #8FA9B6;
+}
+
+/* Indicadores unidos en una sola tira */
+html[data-perfil='admin'] .tira-kpi {
+  gap: 0;
+  overflow: hidden;
+  background: #FFFFFF;
+  border: 1px solid var(--x-border);
+  border-radius: var(--x-radio);
+}
+
+html[data-perfil='admin'] .tira-kpi > * {
+  border: 0;
+  border-radius: 0;
+  box-shadow: -1px 0 0 var(--x-border), 0 -1px 0 var(--x-border);
+}
+
+html[data-perfil='admin'] .tira-kpi > .kpi {
+  --x-kpi: var(--x-blue);
+}
+
+html[data-perfil='admin'] .tira-kpi > .kpi[data-alerta] {
+  --x-kpi: #C62828;
+  --x-kpi-valor: #B71C1C;
+}
+
+html[data-perfil='admin'] .tira-kpi > .kpi[data-activo] {
+  background: var(--nav-activo);
+  box-shadow: inset 0 -3px 0 var(--x-kpi);
+}
+
+html[data-perfil='admin'] .tira-kpi .kpi-marca {
+  display: none;
+}
+
+html[data-perfil='admin'] .tira-kpi .kpi-marca + * {
+  margin-left: 0;
+}

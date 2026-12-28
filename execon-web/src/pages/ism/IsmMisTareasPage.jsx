@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import api from '../../api/client';
 import { ubicacionDe } from '../../components/centro/incidentesUtil';
-import { C, MONO, cardSx, minutosTexto } from '../../components/centro/tokens';
+import { C, MONO, cardSx, rotuloSx, minutosTexto } from '../../components/centro/tokens';
 import { Buscador, ChipPrioridad, Kpi, Titulo } from '../../components/centro/ui';
 import useTx from '../../hooks/useTx';
 import IsmLayout from '../../layouts/IsmLayout';
@@ -61,12 +61,12 @@ export default function IsmMisTareasPage() {
     );
   };
 
-  const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: 1.25, py: 0.8, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
+  const th = { ...rotuloSx, color: C.muted, bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: 1.25, py: 0.8, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
   const td = { px: 1.25, py: 0.9, borderBottom: `1px solid ${C.track}`, whiteSpace: 'nowrap', fontSize: '0.77rem', color: C.secondary };
 
   return (
     <IsmLayout>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 560 } }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px - var(--x-barra, 0px))' }, minHeight: { lg: 560 } }}>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(3, minmax(0, 1fr))' }, gap: 1.25, flexShrink: 0 }}>
           <Kpi label={tx('Tareas concluidas', 'Completed tasks')} value={filas.length} color={C.green} />
           <Kpi label={tx('Duración prom.', 'Avg. duration')} value={promedio == null ? '—' : minutosTexto(promedio)} color={C.blue} />

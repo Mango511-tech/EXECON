@@ -1,30 +1,37 @@
-// Paleta y utilidades compartidas por las vistas del supervisor.
+// Paleta y utilidades compartidas por las vistas. Cada color es una variable CSS con su valor
+// base; index.css la cambia para el administrador (html[data-perfil='admin']).
 export const C = {
-  navy: '#003359',
+  navy: 'var(--x-navy, #003359)',
+  navyDark: 'var(--x-navyDark, #002642)',
   green: '#16A34A',
   greenText: '#0E7A43',
-  brandGreen: '#8CC63F',
-  blue: '#1D6FB8',
+  brandGreen: 'var(--x-brandGreen, #8CC63F)',
+  blue: 'var(--x-blue, #1D6FB8)',
   orange: '#F59E0B',
   orangeDark: '#D97706',
   red: '#DC2626',
   redText: '#B91C1C',
   purple: '#6D5BB8',
-  text: '#0F172A',
-  secondary: '#475569',
-  muted: '#64748B',
-  faint: '#94A3B8',
-  border: '#E2E8F0',
-  track: '#EEF2F6',
-  soft: '#F8FAFC',
+  text: 'var(--x-text, #0F172A)',
+  secondary: 'var(--x-secondary, #475569)',
+  muted: 'var(--x-muted, #64748B)',
+  faint: 'var(--x-faint, #94A3B8)',
+  border: 'var(--x-border, #E2E8F0)',
+  track: 'var(--x-track, #EEF2F6)',
+  soft: 'var(--x-soft, #F8FAFC)',
 };
 export const MONO = '"JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace';
+
+// Encabezados de tabla y etiquetas
+export const rotuloSx = {
+  fontSize: 'var(--x-rotulo, 0.62rem)', fontWeight: 'var(--x-rotulo-peso, 700)', letterSpacing: 'var(--x-rotulo-espacio, 0.05em)', textTransform: 'var(--x-rotulo-caja, uppercase)',
+};
 
 export const cardSx = {
   bgcolor: '#FFFFFF',
   border: `1px solid ${C.border}`,
-  borderRadius: '12px',
-  boxShadow: '0 1px 3px rgba(15,23,42,.05)',
+  borderRadius: 'var(--x-radio, 12px)',
+  boxShadow: 'var(--x-sombra, 0 1px 3px rgba(15,23,42,.05))',
 };
 
 export const PRIORIDAD = {

@@ -72,7 +72,7 @@ export function AccionesCard({ alertas, onCrear, textoCrear, accion, soloAccione
         {onCrear && <Button
           size="small" variant="contained" disableElevation onClick={onCrear}
           startIcon={<AddOutlined sx={{ fontSize: 16 }} />}
-          sx={{ ...btnSx, ...(textoCrear && { flex: '1 0 auto', px: 0.75 }), bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
+          sx={{ ...btnSx, ...(textoCrear && { flex: '1 0 auto', px: 0.75 }), bgcolor: C.navy, '&:hover': { bgcolor: C.navyDark } }}
         >
           {textoCrear || tx('Crear', 'Create')}
         </Button>}
@@ -236,7 +236,7 @@ export function IncidentesPorHora({ porHora, titulo, escala = false }) {
 /* ===================== Pop-ups ===================== */
 const papelSx = { paper: { sx: { borderRadius: 2.5, p: 1 } } };
 const tituloSx = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontWeight: 800, fontSize: '1.05rem', color: C.text };
-const botonSx = { bgcolor: C.navy, borderRadius: 2, textTransform: 'none', fontWeight: 700, '&:hover': { bgcolor: '#002642' } };
+const botonSx = { bgcolor: C.navy, borderRadius: 2, textTransform: 'none', fontWeight: 700, '&:hover': { bgcolor: C.navyDark } };
 const campoSx = { '& .MuiOutlinedInput-root': { borderRadius: 2 } };
 
 // Línea de tiempo de solo lectura con las horas guardadas en la BD

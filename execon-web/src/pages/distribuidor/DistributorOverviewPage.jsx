@@ -13,7 +13,7 @@ import {
   MenuPendientes,
 } from '../../components/centro/incidentes';
 import { MIN_CRITICO_SIN_ASIGNAR, calcularAlertas, tituloTask, ubicacionDe } from '../../components/centro/incidentesUtil';
-import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, minutosTexto } from '../../components/centro/tokens';
+import { AVATAR_COLORES, C, MONO, PRIORIDAD, cardSx, rotuloSx, minutosTexto } from '../../components/centro/tokens';
 import { Avatar, ChipPrioridad, Kpi, PestanasDistribuidor, Titulo } from '../../components/centro/ui';
 import useEnVivo from '../../hooks/useEnVivo';
 import useRelojLocal from '../../hooks/useRelojLocal';
@@ -22,7 +22,7 @@ import DistributorLayout from '../../layouts/DistributorLayout';
 
 const panelSx = { ...cardSx, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, overflow: 'hidden' };
 const listaSx = { flex: 1, minHeight: 0, overflow: 'auto', maxHeight: { xs: 420, lg: 'none' } };
-const btnAsignarSx = { height: 24, px: 1.1, minWidth: 0, fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap', bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } };
+const btnAsignarSx = { height: 24, px: 1.1, minWidth: 0, fontSize: '0.72rem', fontWeight: 700, whiteSpace: 'nowrap', bgcolor: C.navy, '&:hover': { bgcolor: C.navyDark } };
 const vacioSx = { textAlign: 'center', px: 2, py: 5, fontSize: '0.8rem', color: C.muted };
 
 const SEGMENTOS = [
@@ -90,7 +90,7 @@ function IsmAhora({ ingenieros, onAsignar }) {
   const [segmento, setSegmento] = useState('todos');
   const visibles = ingenieros.filter((r) => SEGMENTOS.find((s) => s.clave === segmento).filtro(r));
 
-  const th = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: { xs: 0.7, xl: 1.1 }, py: 0.75, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
+  const th = { ...rotuloSx, color: C.muted, bgcolor: C.soft, textAlign: 'left', whiteSpace: 'nowrap', px: { xs: 0.7, xl: 1.1 }, py: 0.75, borderBottom: `1px solid ${C.border}`, position: 'sticky', top: 0, zIndex: 1 };
   const td = { px: { xs: 0.7, xl: 1.1 }, py: 0.6, borderBottom: `1px solid ${C.track}`, verticalAlign: 'middle', whiteSpace: 'nowrap' };
 
   return (
@@ -246,7 +246,7 @@ export default function DistributorOverviewPage() {
 
   return (
     <DistributorLayout>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px - var(--x-barra, 0px))' }, minHeight: { lg: 620 } }}>
         <PestanasDistribuidor actual="general" />
         {error && (
           <Alert severity="error" icon={<ErrorOutlineOutlined />} sx={{ borderRadius: 2, flexShrink: 0 }}

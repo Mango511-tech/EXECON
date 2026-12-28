@@ -21,7 +21,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import api from '../api/client';
 import { ESTATUS_ISM } from '../components/centro/incidentesUtil';
-import { AVATAR_COLORES, C, cardSx } from '../components/centro/tokens';
+import { AVATAR_COLORES, C, cardSx, rotuloSx } from '../components/centro/tokens';
 import ThTabla from '../components/centro/ThTabla';
 import { AccionesVista, Avatar, Barras, Buscador, Kpi, Segmentos, Titulo } from '../components/centro/ui';
 import { usePreferences } from '../context/PreferencesContext';
@@ -49,7 +49,7 @@ const FILTROS = [
 ];
 const ORDEN_ESTATUS = ['mesa', 'campo', 'proyecto', 'comida', 'offline', 'sin_reportar', 'terminada', 'vacaciones'];
 
-const thSx = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', whiteSpace: 'nowrap', textAlign: 'left', px: 1.25, py: 0.75, borderBottom: `1px solid ${C.border}`, bgcolor: C.soft, position: 'sticky', top: 0, zIndex: 1 };
+const thSx = { ...rotuloSx, color: C.muted, whiteSpace: 'nowrap', textAlign: 'left', px: 1.25, py: 0.75, borderBottom: `1px solid ${C.border}`, bgcolor: C.soft, position: 'sticky', top: 0, zIndex: 1 };
 const tdSx = { px: 1.25, py: 0.75, borderBottom: `1px solid ${C.track}`, fontSize: '0.8rem', color: C.text, verticalAlign: 'middle', whiteSpace: 'nowrap' };
 
 /* ===================== Utilidades ===================== */
@@ -371,7 +371,7 @@ export default function UserManagementPage() {
 
   return (
     <DashboardLayout>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px - var(--x-barra, 0px))' }, minHeight: { lg: 620 } }}>
         {error && (
           <Alert severity="error" icon={<ErrorOutlineOutlined />} sx={{ borderRadius: 2, flexShrink: 0 }} action={<Button color="inherit" size="small" onClick={cargar}>Reintentar</Button>}>
             {error}
@@ -381,7 +381,7 @@ export default function UserManagementPage() {
           !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.1fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box className="tira-kpi" sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.1fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi label="Usuarios activos" value={activos.todos} extra={`/ ${lista.length}`} color={C.navy} foot="Pueden iniciar sesión" />
               <Kpi label="Mesa" value={activos.ism} color={C.purple} foot={textoInactivos('ism')} />
               <Kpi label="Supervisores" value={activos.supervisores} color={C.blue} foot="Incluye administradores" />

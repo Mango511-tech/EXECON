@@ -37,7 +37,7 @@ import { dashboardService } from '../services/dashboardService';
 
 /* ===================== SISTEMA DE DISEÑO ===================== */
 const TOKENS = {
-  primary: '#003359',
+  primary: '#004E72',
   border: '#E2E8F0',
   divider: '#EDF2F7',
   text: '#0F172A',
@@ -52,7 +52,7 @@ const STATUS_CONFIG = [
     field: 'enMesa',
     label: 'En mesa',
     sub: 'Disponibles para asignación',
-    color: '#1D6FB8',
+    color: '#0A6A98',
     lightColor: '#EAF2FA',
     icon: <GroupsOutlined />,
   },
@@ -104,7 +104,7 @@ const STATUS_CONFIG = [
 ];
 
 const STATUS_COLOR_BY_FIELD = {
-  enMesa: '#1D6FB8',
+  enMesa: '#0A6A98',
   enCampo: '#0E9F6E',
   enComida: '#D97706',
   enProyecto: '#6D5BB8',
@@ -117,7 +117,7 @@ const RECURRENCE_CONFIG = [
   { id: 'campo', label: 'En campo', color: '#0E9F6E' },
   { id: 'comida', label: 'En comida', color: '#D97706' },
   { id: 'proyecto', label: 'En proyecto', color: '#6D5BB8' },
-  { id: 'mesa', label: 'En mesa', color: '#1D6FB8' },
+  { id: 'mesa', label: 'En mesa', color: '#0A6A98' },
   { id: 'vacaciones', label: 'En vacaciones', color: '#64748B' },
 ];
 
@@ -364,7 +364,7 @@ function MetricRing({ percentage }) {
           cy="55"
           r={radius}
           fill="none"
-          stroke="#1D6FB8"
+          stroke="#0A6A98"
           strokeWidth="10"
           strokeLinecap="round"
           strokeDasharray={circumference}
@@ -431,8 +431,8 @@ function IsmCell({ value }) {
           height: 28,
           fontSize: '0.72rem',
           fontWeight: 700,
-          bgcolor: 'linear-gradient(135deg, #1D6FB8, #14406A)',
-          background: 'linear-gradient(135deg, #1D6FB8, #14406A)',
+          bgcolor: 'linear-gradient(135deg, #0A6A98, #004E72)',
+          background: 'linear-gradient(135deg, #0A6A98, #004E72)',
         }}
       >
         {initial}
@@ -613,8 +613,8 @@ function DashboardPage({ embedded = false }) {
           data: values,
           symbol: 'circle',
           symbolSize: 8,
-          lineStyle: { color: '#1D6FB8', width: 2.5 },
-          itemStyle: { color: '#1D6FB8', borderColor: '#FFFFFF', borderWidth: 2 },
+          lineStyle: { color: '#0A6A98', width: 2.5 },
+          itemStyle: { color: '#0A6A98', borderColor: '#FFFFFF', borderWidth: 2 },
           areaStyle: {
             color: {
               type: 'linear',
@@ -735,8 +735,8 @@ function DashboardPage({ embedded = false }) {
           data: values,
           symbol: 'circle',
           symbolSize: 5,
-          lineStyle: { width: 2, color: '#1D6FB8' },
-          itemStyle: { color: '#1D6FB8' },
+          lineStyle: { width: 2, color: '#0A6A98' },
+          itemStyle: { color: '#0A6A98' },
           areaStyle: { color: 'rgba(29, 111, 184, 0.08)' },
         },
       ],
@@ -1166,7 +1166,7 @@ function DashboardPage({ embedded = false }) {
                   width: 56,
                   height: 56,
                   bgcolor: '#EAF2FA',
-                  color: '#1D6FB8',
+                  color: '#0A6A98',
                   borderRadius: 2,
                 }}
               >
@@ -1222,11 +1222,11 @@ function DashboardPage({ embedded = false }) {
                           fontSize: 0,
                           bgcolor:
                             index < agentesActivos
-                              ? 'linear-gradient(135deg, #1D6FB8, #14406A)'
+                              ? 'linear-gradient(135deg, #0A6A98, #004E72)'
                               : '#E2E8F0',
                           background:
                             index < agentesActivos
-                              ? 'linear-gradient(135deg, #1D6FB8, #14406A)'
+                              ? 'linear-gradient(135deg, #0A6A98, #004E72)'
                               : '#E2E8F0',
                           border: '1px solid #CBD5E1',
                         }}

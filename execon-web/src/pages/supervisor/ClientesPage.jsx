@@ -21,16 +21,17 @@ import { useNavigate } from 'react-router-dom';
 
 import api from '../../api/client';
 import { ChipEstatusInc } from '../../components/centro/incidentes';
-import { C, MONO, cardSx, minutosTexto } from '../../components/centro/tokens';
+import { C, MONO, cardSx, rotuloSx, minutosTexto } from '../../components/centro/tokens';
 import ThTabla from '../../components/centro/ThTabla';
 import { AccionesVista, Barras, Buscador, ChipPrioridad, Etiqueta, Kpi, Segmentos, Titulo } from '../../components/centro/ui';
 import { usePreferences } from '../../context/PreferencesContext';
+import useEncargo from '../../hooks/useEncargo';
 import useEnVivo from '../../hooks/useEnVivo';
 import useTabla from '../../hooks/useTabla';
 import useTx from '../../hooks/useTx';
 import DashboardLayout from '../../layouts/DashboardLayout';
 
-const thSx = { fontSize: '0.62rem', fontWeight: 700, letterSpacing: '0.05em', color: C.muted, textTransform: 'uppercase', whiteSpace: 'nowrap', textAlign: 'left', px: 1.5, py: 0.75, borderBottom: `1px solid ${C.border}`, bgcolor: C.soft, position: 'sticky', top: 0, zIndex: 1 };
+const thSx = { ...rotuloSx, color: C.muted, whiteSpace: 'nowrap', textAlign: 'left', px: 1.5, py: 0.75, borderBottom: `1px solid ${C.border}`, bgcolor: C.soft, position: 'sticky', top: 0, zIndex: 1 };
 const tdSx = { px: 1.5, py: 0.9, borderBottom: `1px solid ${C.track}`, fontSize: '0.8rem', color: C.text, verticalAlign: 'middle', whiteSpace: 'nowrap' };
 
 const FILTROS = {
@@ -181,6 +182,10 @@ export default function ClientesPage() {
   const [formulario, setFormulario] = useState(null); // { cliente } · null = cerrado
   const [mensaje, setMensaje] = useState(null);
 
+  useEncargo(useCallback((e) => {
+    if (e.clienteId) { setBusqueda(''); setFiltro('todos'); setSeleccion(e.clienteId); }
+  }, []));
+
   const cargar = useCallback(() => api.get('/clientes/resumen').then(
     (res) => { setDatos({ disponible: res.data.disponible, lista: res.data.data || [] }); setError(''); },
     (err) => setError(err.response?.data?.message || tx('No fue posible cargar los clientes.', 'Could not load customers.')),
@@ -224,7 +229,7 @@ export default function ClientesPage() {
 
   return (
     <DashboardLayout>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 560 } }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px - var(--x-barra, 0px))' }, minHeight: { lg: 560 } }}>
         {error && <Alert severity="error" sx={{ borderRadius: 2 }}>{error}</Alert>}
         {datos?.disponible === false && (
           <Alert severity="warning" sx={{ borderRadius: 2 }}>
@@ -235,7 +240,7 @@ export default function ClientesPage() {
           !error && <Box sx={{ display: 'grid', placeItems: 'center', py: 10 }}><CircularProgress size={28} /></Box>
         ) : (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.1fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box className="tira-kpi" sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.1fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi label={tx('Clientes activos', 'Active customers')} value={conteo.activos} extra={`/ ${lista.length}`} color={C.navy} foot={tx('Aparecen al crear incidentes', 'Shown when creating incidents')} />
               <Kpi label={tx('Con abiertos', 'With open')} value={conteo.abiertos} color={C.orangeDark} foot={tx('Con incidentes sin cerrar', 'With unclosed incidents')} />
               <Kpi label={tx('Incidentes abiertos', 'Open incidents')} value={abiertos} color={C.red} foot={p1 ? `${p1} P1` : tx('Ninguno P1', 'No P1')} footColor={p1 ? C.redText : C.muted} />

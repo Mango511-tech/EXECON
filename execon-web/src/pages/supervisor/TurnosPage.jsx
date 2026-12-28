@@ -189,7 +189,7 @@ function AccionesCard({ equipo, onGenerar, onVincular, ocupado, sinLigar }) {
             <Button
               size="small" variant="contained" disableElevation onClick={onGenerar} disabled={!rota || ocupado}
               startIcon={ocupado ? <CircularProgress size={12} color="inherit" /> : <AutorenewOutlined sx={{ fontSize: 16 }} />}
-              sx={{ ...btnSx, flex: 1, minWidth: 0, bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}
+              sx={{ ...btnSx, flex: 1, minWidth: 0, bgcolor: C.navy, '&:hover': { bgcolor: C.navyDark } }}
             >
               Siguiente periodo
             </Button>
@@ -392,7 +392,7 @@ function TablaRotacion({ equipo, hoyIso, onEditarCelda, onEditarPeriodo, onGener
           Rotación por periodo
         </Titulo>
         {rota && (
-          <Button size="small" variant="contained" disableElevation onClick={onGenerar} disabled={ocupado} sx={{ ...btnSx, bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}>
+          <Button size="small" variant="contained" disableElevation onClick={onGenerar} disabled={ocupado} sx={{ ...btnSx, bgcolor: C.navy, '&:hover': { bgcolor: C.navyDark } }}>
             Generar horario
           </Button>
         )}
@@ -802,7 +802,7 @@ function TurnosPage({ tipo }) {
 
   return (
     <DashboardLayout>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px)' }, minHeight: { lg: 620 } }}>
+      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, height: { lg: 'calc(100vh - 32px - var(--x-barra, 0px))' }, minHeight: { lg: 620 } }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-end', borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
           <Box component="button" type="button" onClick={() => setParam('vista', null)} sx={tabSx(vista === 'semana')}>Semana</Box>
           <Box component="button" type="button" onClick={() => setParam('vista', 'rotacion')} sx={tabSx(vista === 'rotacion')}>Rotación</Box>
@@ -836,7 +836,7 @@ function TurnosPage({ tipo }) {
 
         {equipo && k && (
           <>
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.6fr)' }, gap: 1.25, flexShrink: 0 }}>
+            <Box className="tira-kpi" sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(5, minmax(0, 1fr)) minmax(0, 1.6fr)' }, gap: 1.25, flexShrink: 0 }}>
               <Kpi
                 label="En turno ahora" value={k.enTurno.length} extra={`/ ${k.conHorarioHoy}`} color={C.green}
                 serie={k.porHora} serieTitulo="Posiciones en turno por hora · hoy"

@@ -1,13 +1,13 @@
 import { SearchOutlined } from '@mui/icons-material';
 import { Box, Button, InputBase, Stack, Tooltip, Typography } from '@mui/material';
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import useTx from '../../hooks/useTx';
-import { C, PRIORIDAD, cardSx, iniciales } from './tokens';
+import { C, PRIORIDAD, cardSx, iniciales, rotuloSx } from './tokens';
 
 export const Etiqueta = ({ children, color = C.muted }) => (
-  <Typography noWrap sx={{ color, fontSize: '0.64rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+  <Typography noWrap sx={{ ...rotuloSx, color, fontSize: 'var(--x-rotulo, 0.64rem)', letterSpacing: 'var(--x-rotulo-espacio, 0.06em)' }}>
     {children}
   </Typography>
 );
@@ -22,6 +22,7 @@ export const Titulo = ({ children, sub }) => (
 // Mini gráfica de línea en SVG (sin librerías). Los valores null no se dibujan.
 export function Sparkline({ serie, color, titulo }) {
   const tx = useTx();
+  const id = useId();
   const W = 84;
   const H = 34;
   const puntos = (serie || []).map((v, i) => [i, v]).filter(([, v]) => v != null);
@@ -43,7 +44,6 @@ export function Sparkline({ serie, color, titulo }) {
   const linea = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   const area = `${xy[0][0].toFixed(1)},${H} ${linea} ${xy[xy.length - 1][0].toFixed(1)},${H}`;
   const [ux, uy] = xy[xy.length - 1];
-  const id = `sp-${color.replace('#', '')}`;
   return (
     <Tooltip title={titulo || ''}>
       <Box component="svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" sx={{ display: 'block', width: '100%', height: H, overflow: 'visible' }}>
@@ -80,9 +80,14 @@ export function PestanasDistribuidor({ actual }) {
   );
 }
 
-export function Kpi({ label, value, extra, color, serie, serieTitulo, foot, footColor, onClick, activo, ayuda }) {
+// En la tira del administrador (.tira-kpi, index.css) todos usan un color y solo la alerta va en rojo
+export function Kpi({ label, value, extra, color: colorBase, serie, serieTitulo, foot, footColor, onClick, activo, ayuda }) {
+  const color = `var(--x-kpi, ${colorBase})`;
   return (
     <Box
+      className="kpi"
+      data-alerta={footColor === C.redText || undefined}
+      data-activo={activo || undefined}
       onClick={onClick}
       title={ayuda}
       sx={{
@@ -92,12 +97,12 @@ export function Kpi({ label, value, extra, color, serie, serieTitulo, foot, foot
       }}
     >
       <Stack direction="row" spacing={0.9} sx={{ alignItems: 'center' }}>
-        <Box sx={{ width: 3, height: 11, borderRadius: 2, bgcolor: color }} />
+        <Box className="kpi-marca" sx={{ width: 3, height: 11, borderRadius: 2, bgcolor: color }} />
         <Etiqueta>{label}</Etiqueta>
       </Stack>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-end', justifyContent: 'space-between', mt: 0.8 }}>
         <Stack direction="row" spacing={0.6} sx={{ alignItems: 'baseline', flexShrink: 0 }}>
-          <Typography sx={{ color: C.text, fontSize: '1.6rem', fontWeight: 800, lineHeight: 1 }}>{value}</Typography>
+          <Typography sx={{ color: `var(--x-kpi-valor, ${C.text})`, fontSize: '1.6rem', fontWeight: 800, lineHeight: 1 }}>{value}</Typography>
           {extra && <Typography noWrap sx={{ color: C.faint, fontSize: '0.78rem', fontWeight: 600 }}>{extra}</Typography>}
         </Stack>
         <Box sx={{ display: { xs: 'none', sm: 'block' }, flex: 1, minWidth: 0, maxWidth: 88 }}>
@@ -113,7 +118,7 @@ export function ChipPrioridad({ prioridad }) {
   const tx = useTx();
   const p = PRIORIDAD[prioridad] || PRIORIDAD.P3;
   return (
-    <Box component="span" sx={{ px: 0.75, py: 0.1, borderRadius: 1, bgcolor: p.bg, color: p.color, fontSize: '0.64rem', fontWeight: 700 }}>
+    <Box component="span" sx={{ px: 0.75, py: 0.1, borderRadius: 1, bgcolor: `var(--x-${p.label}-fondo, ${p.bg})`, color: `var(--x-${p.label}-texto, ${p.color})`, fontSize: '0.64rem', fontWeight: 700 }}>
       {tx(p.label, p.en)}
     </Box>
   );
@@ -121,7 +126,7 @@ export function ChipPrioridad({ prioridad }) {
 
 export function Avatar({ nombre, color, size = 28 }) {
   return (
-    <Box sx={{ width: size, height: size, flexShrink: 0, borderRadius: '50%', bgcolor: color[0], color: color[1], display: 'grid', placeItems: 'center', fontSize: '0.66rem', fontWeight: 700 }}>
+    <Box sx={{ width: size, height: size, flexShrink: 0, borderRadius: '50%', bgcolor: `var(--x-avatar-fondo, ${color[0]})`, color: `var(--x-avatar-texto, ${color[1]})`, display: 'grid', placeItems: 'center', fontSize: '0.66rem', fontWeight: 700 }}>
       {iniciales(nombre)}
     </Box>
   );
@@ -164,7 +169,7 @@ export function AccionesVista({ principal, icono, onPrincipal, deshabilitado, ex
   const sx = { height: 32, fontSize: '0.76rem', fontWeight: 600, whiteSpace: 'nowrap', textTransform: 'none' };
   return (
     <Box sx={{ ...cardSx, px: 1.5, py: 1.25, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 0.9, justifyContent: 'center' }}>
-      <Button size="small" variant="contained" disableElevation disabled={deshabilitado} onClick={onPrincipal} startIcon={icono} sx={{ ...sx, bgcolor: C.navy, '&:hover': { bgcolor: '#002642' } }}>{principal}</Button>
+      <Button size="small" variant="contained" disableElevation disabled={deshabilitado} onClick={onPrincipal} startIcon={icono} sx={{ ...sx, bgcolor: C.navy, '&:hover': { bgcolor: C.navyDark } }}>{principal}</Button>
       <Button size="small" variant="outlined" onClick={onExportar} startIcon={iconoExportar} sx={{ ...sx, borderColor: C.border, color: C.navy }}>{exportar}</Button>
     </Box>
   );
