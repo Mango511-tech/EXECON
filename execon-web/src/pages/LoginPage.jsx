@@ -2,55 +2,131 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   CircularProgress,
-  Paper,
+  FormControlLabel,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
-import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/client';
 
-/* ==========================================================================
-   CONFIGURACIÓN DE TUS IMÁGENES (coloca los archivos en tu carpeta /public)
-   ========================================================================== */
+const AZUL = '#004E72';
+const AZUL_OSCURO = '#00324B';
+const VERDE = '#8ADB65';
+const GRIS = '#4A6472';
+const ERROR = '#B3261E';
 
-// 1. Imagen pequeña de arriba a la izquierda (Logo EXECON)
-//    Ejemplo: '/logo-execon.png' o '/Execon_Logo.png'
-const LOGO_SUPERIOR_IZQUIERDO = '/Execon_1.0.png'; 
+const CLAVE_CORREO = 'execon_correo_recordado';
+// Render apaga el servidor tras un rato sin uso; pasado este tiempo se avisa de la espera
+const MS_AVISO_ESPERA = 4000;
 
-// 2. Imagen grande/central del panel izquierdo
-//    Ejemplo: '/login-brand.png' o '/isotipo.png'
-const IMAGEN_PANEL_IZQUIERDO = '/Execon_2.0.png'; 
+const estiloCampo = {
+  '& .MuiInputBase-root': { bgcolor: '#FFFFFF', color: AZUL_OSCURO, borderRadius: '6px', height: 48, fontSize: '0.94rem' },
+  '& .MuiInputBase-input::placeholder': { color: '#5B7482', opacity: 1 },
+  '& input:-webkit-autofill': { WebkitBoxShadow: '0 0 0 100px #FFFFFF inset', WebkitTextFillColor: AZUL_OSCURO },
+  '& fieldset': { borderColor: '#9DB6C2 !important', borderWidth: '1.5px !important' },
+  '& .MuiInputBase-root:hover:not(.Mui-error) fieldset': { borderColor: `${AZUL} !important` },
+  '& .Mui-focused:not(.Mui-error)': { boxShadow: `0 0 0 3px ${VERDE}66` },
+  '& .Mui-focused:not(.Mui-error) fieldset': { borderColor: `${AZUL} !important` },
+  '& .Mui-error fieldset': { borderColor: `${ERROR} !important` },
+  '& .MuiFormHelperText-root': { mx: 0, mt: 1, fontSize: '0.85rem', color: GRIS },
+  '& .MuiFormHelperText-root.Mui-error': { color: ERROR },
+};
 
-// 3. Imagen de fondo general de la pantalla (pon '/fondo-login.jpg' o null para degradado azul)
-const FONDO_PAGINA = null; 
+const Etiqueta = ({ htmlFor, children }) => (
+  <Typography component="label" htmlFor={htmlFor} sx={{ display: 'block', fontSize: '0.875rem', fontWeight: 600, color: AZUL_OSCURO, mb: 0.9 }}>
+    {children}
+  </Typography>
+);
+
+// Red dibujada en SVG: sin fotos ni animación para no cargar equipos lentos
+const PanelRed = () => (
+  <Box aria-hidden sx={{ display: { xs: 'none', md: 'grid' }, placeItems: 'center', bgcolor: AZUL, overflow: 'hidden', position: 'relative' }}>
+    <Box
+      component="svg"
+      viewBox="0 0 766 768"
+      preserveAspectRatio="xMidYMid slice"
+      fill="none"
+      strokeWidth="3"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+      sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}
+    >
+      <g stroke="#3C7F9D">
+        <path d="M263 384H150L92 284H0" />
+        <path d="M190 384L132 484H60" />
+        <path d="M325 312L267 212H170L112 112V112" />
+        <path d="M296 262H226L190 200" />
+        <path d="M345 312L403 212V212L346 113H250L185 0" />
+        <path d="M445 456L503 556H610L668 656" />
+        <path d="M425 456L367 556L425 656H520L585 768" />
+        <path d="M474 506H560L610 420" />
+        <path d="M503 384H640L698 284H766" />
+      </g>
+      <g stroke={VERDE}>
+        <path d="M440 312L498 212H590L648 112H766" />
+        <path d="M325 456L267 556H160L102 656H0" />
+      </g>
+      <g fill={AZUL} stroke="#3C7F9D">
+        <circle cx="60" cy="484" r="8" />
+        <circle cx="112" cy="112" r="8" />
+        <circle cx="190" cy="200" r="8" />
+        <circle cx="250" cy="113" r="8" />
+        <circle cx="668" cy="656" r="8" />
+        <circle cx="610" cy="420" r="8" />
+        <circle cx="425" cy="656" r="8" />
+        <circle cx="698" cy="284" r="8" />
+        <circle cx="92" cy="284" r="8" />
+      </g>
+      <g fill={VERDE} stroke={AZUL}>
+        <circle cx="648" cy="112" r="10" />
+        <circle cx="102" cy="656" r="10" />
+      </g>
+      <image href="/Execon_Logo_1.png" x="263" y="312" width="240" height="144" />
+    </Box>
+  </Box>
+);
 
 export default function LoginPage() {
   const navigate = useNavigate();
 
-  const [correo, setCorreo] = useState('');
+  const [correo, setCorreo] = useState(() => localStorage.getItem(CLAVE_CORREO) || '');
+  const [recordar, setRecordar] = useState(() => Boolean(localStorage.getItem(CLAVE_CORREO)));
   const [contrasena, setContrasena] = useState('');
+  const [verContrasena, setVerContrasena] = useState(false);
+  const [mayusculas, setMayusculas] = useState(false);
   const [cargando, setCargando] = useState(false);
-  const [error, setError] = useState(null);
+  const [esperaLarga, setEsperaLarga] = useState(false);
+  const [errores, setErrores] = useState({});
+
+  useEffect(() => {
+    if (!cargando) return undefined;
+    const aviso = setTimeout(() => setEsperaLarga(true), MS_AVISO_ESPERA);
+    return () => {
+      clearTimeout(aviso);
+      setEsperaLarga(false);
+    };
+  }, [cargando]);
+
+  const revisarMayusculas = (e) => setMayusculas(Boolean(e.getModifierState?.('CapsLock')));
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!correo.trim() || !contrasena.trim()) {
-      setError('Ingresa tu correo y contraseña corporativa.');
-      return;
-    }
+    const faltan = {
+      ...(!correo.trim() && { correo: 'Escribe tu correo.' }),
+      ...(!contrasena.trim() && { contrasena: 'Escribe tu contraseña.' }),
+    };
+    setErrores(faltan);
+    if (Object.keys(faltan).length) return;
 
     setCargando(true);
-    setError(null);
 
     try {
-      const res = await api.post('/auth/login', {
-        correo: correo.trim().toLowerCase(),
-        contrasena,
-      });
+      const correoLimpio = correo.trim().toLowerCase();
+      const res = await api.post('/auth/login', { correo: correoLimpio, contrasena });
 
       const token = res.data?.token || res.data?.data?.token;
       const usuario = res.data?.usuario || res.data?.data?.usuario || res.data?.user;
@@ -59,249 +135,112 @@ export default function LoginPage() {
         throw new Error('Respuesta inválida del servidor: falta token.');
       }
 
+      if (recordar) localStorage.setItem(CLAVE_CORREO, correoLimpio);
+      else localStorage.removeItem(CLAVE_CORREO);
+
       sessionStorage.setItem('execon_token', token);
       sessionStorage.setItem('execon_usuario', JSON.stringify(usuario || {}));
 
       // "/" lleva a la vista general según el rol (RedireccionInicial en App.jsx)
       navigate('/', { replace: true });
     } catch (err) {
-      setError(
-        err.response?.data?.message ||
-          err.message ||
-          'Credenciales inválidas o error de conexión con el servidor.'
-      );
+      if (err.response?.status === 401) {
+        setErrores({ contrasena: 'Correo o contraseña incorrectos. Revisa y vuelve a intentar.' });
+      } else if (err.request && !err.response) {
+        setErrores({ general: 'No hay conexión con el servidor. Revisa tu internet y vuelve a intentar.' });
+      } else {
+        setErrores({ general: err.response?.data?.message || err.message || 'No fue posible iniciar sesión. Vuelve a intentar.' });
+      }
     } finally {
       setCargando(false);
     }
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: '100vh',
-        width: '100%',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        p: { xs: 2, sm: 3 },
-        /* Fondo: si defines FONDO_PAGINA usa la imagen; si es null usa el degradado */
-        background: FONDO_PAGINA
-          ? `url(${FONDO_PAGINA}) center center / cover no-repeat`
-          : 'radial-gradient(circle at 50% 45%, #0B2A4A 0%, #061B31 60%, #030F1C 100%)',
-      }}
-    >
-      {/* Tarjeta Split-Screen Corporativa */}
-      <Paper
-        elevation={0}
-        sx={{
-          width: '100%',
-          maxWidth: 900,
-          minHeight: 500,
-          borderRadius: 4, // 24px
-          overflow: 'hidden',
-          display: 'grid',
-          gridTemplateColumns: { xs: '1fr', md: '1.08fr 1fr' },
-          boxShadow: '0 25px 60px -15px rgba(0, 10, 25, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08)',
-        }}
+    <Box sx={{ minHeight: '100vh', display: 'grid', gridTemplateColumns: { xs: '1fr', md: '44fr 56fr' }, bgcolor: '#FFFFFF' }}>
+      <Box
+        component="main"
+        sx={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 4, width: '100%', maxWidth: 520, mx: 'auto', px: { xs: 3, sm: 7 }, py: { xs: 4, md: 6 } }}
       >
-        {/* PANEL IZQUIERDO: Branding EXECON */}
-        <Box
-          sx={{
-            p: { xs: 3.5, md: 5 },
-            background: 'linear-gradient(180deg, #0A2B4C 0%, #061F38 100%)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            position: 'relative',
-            overflow: 'hidden',
-          }}
-        >
-          {/* 1. APARTADO: Imagen pequeña de arriba a la izquierda */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, zIndex: 2 }}>
-            {LOGO_SUPERIOR_IZQUIERDO ? (
-              <Box
-                component="img"
-                src={LOGO_SUPERIOR_IZQUIERDO}
-                alt="EXECON Smart Solutions"
-                sx={{
-                  maxHeight: 38,
-                  maxWidth: 180,
-                  objectFit: 'contain',
-                  display: 'block',
-                }}
-              />
-            ) : (
-              /* Fallback por si dejas LOGO_SUPERIOR_IZQUIERDO en null */
-              <>
-                <Box
-                  component="svg"
-                  viewBox="0 0 220 120"
-                  sx={{ width: 34, height: 18.5, display: 'block' }}
-                  fill="none"
-                  stroke="#FFFFFF"
-                  strokeWidth="18"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M95 20 H45 L15 60 L45 100 H80 L100 75 H60" />
-                  <path d="M125 100 H175 L205 60 L175 20 H140 L120 45 H160" />
-                </Box>
-                <Box>
-                  <Typography sx={{ color: '#FFFFFF', fontWeight: 800, fontSize: '1rem', letterSpacing: '0.22em', lineHeight: 1 }}>
-                    EXECON
-                  </Typography>
-                  <Typography sx={{ color: '#7E96B4', fontWeight: 600, fontSize: '0.52rem', letterSpacing: '0.1em', mt: 0.3 }}>
-                    SMART SOLUTIONS
-                  </Typography>
-                </Box>
-              </>
-            )}
-          </Box>
+        <Box component="img" src="/Execon_Logo.png" alt="EXECON Smart Solutions" sx={{ display: 'block', width: 292, maxWidth: '100%' }} />
 
-          {/* 2. APARTADO: Imagen grande/central del Panel Izquierdo */}
-          <Box
-            sx={{
-              my: 'auto',
-              py: 2,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 1,
-            }}
-          >
-            {IMAGEN_PANEL_IZQUIERDO ? (
-              <Box
-                component="img"
-                src={IMAGEN_PANEL_IZQUIERDO}
-                alt="Branding EXECON"
-                sx={{
-                  maxWidth: '85%',
-                  maxHeight: 240,
-                  objectFit: 'contain',
-                  display: 'block',
-                  filter: 'drop-shadow(0 10px 20px rgba(0,0,0,0.25))',
-                }}
-              />
-            ) : (
-              /* Fallback SVG */
-              <Box
-                component="svg"
-                viewBox="0 0 220 120"
-                sx={{ width: 310, height: 169, display: 'block', opacity: 0.16 }}
-                fill="none"
-                stroke="#10B981"
-                strokeWidth="22"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M95 20 H45 L15 60 L45 100 H80 L100 75 H60" />
-                <path d="M125 100 H175 L205 60 L175 20 H140 L120 45 H160" />
-              </Box>
-            )}
-          </Box>
+        <Box component="form" onSubmit={handleSubmit} noValidate>
+          <Typography component="h1" sx={{ fontSize: '1.875rem', fontWeight: 700, color: AZUL_OSCURO, letterSpacing: '-0.02em', lineHeight: 1.2, mb: 2.5 }}>
+            Iniciar sesión
+          </Typography>
 
-          {/* Pie de seguridad RBAC */}
-          <Box
-            sx={{
-              display: 'flex',
-              alignItems: 'flex-start',
-              gap: 1.2,
-              color: '#84A1C0',
-              zIndex: 2,
-            }}
-          >
-            <ShieldOutlinedIcon sx={{ fontSize: 18, color: '#10B981', mt: 0.2 }} />
-            <Typography sx={{ fontSize: '0.74rem', lineHeight: 1.45, color: '#A0B4CB' }}>
-              Acceso seguro con cifrado corporativo y control de acceso basado en roles (RBAC).
-            </Typography>
-          </Box>
-        </Box>
-
-        {/* PANEL DERECHO: Formulario de Login */}
-        <Box
-          component="form"
-          onSubmit={handleSubmit}
-          sx={{
-            p: { xs: 4, sm: 5, md: 6 },
-            bgcolor: '#FFFFFF',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-          }}
-        >
-          <Box sx={{ mb: 3.5, textAlign: 'center' }}>
-            <Typography
-              sx={{
-                fontSize: '1.45rem',
-                fontWeight: 800,
-                color: '#0F172A',
-                letterSpacing: '-0.02em',
-              }}
-            >
-              Iniciar sesión
-            </Typography>
-          </Box>
-
-          {error && (
-            <Alert severity="error" onClose={() => setError(null)} sx={{ mb: 2.5, borderRadius: 2 }}>
-              {error}
+          {errores.general && (
+            <Alert severity="error" onClose={() => setErrores({})} sx={{ mb: 2.5 }}>
+              {errores.general}
             </Alert>
           )}
 
-          <Stack spacing={2.2}>
+          <Stack spacing={2.5}>
             <Box>
-              <Typography sx={{ fontSize: '0.74rem', fontWeight: 600, color: '#475569', mb: 0.7 }}>
-                Correo electrónico
-              </Typography>
+              <Etiqueta htmlFor="login-correo">Correo electrónico</Etiqueta>
               <TextField
+                id="login-correo"
                 fullWidth
-                size="small"
                 type="email"
+                autoComplete="username"
+                autoFocus={!correo}
                 placeholder="usuario@execon.mx"
                 value={correo}
                 onChange={(e) => setCorreo(e.target.value)}
                 disabled={cargando}
+                error={Boolean(errores.correo)}
+                helperText={errores.correo}
+                sx={estiloCampo}
+              />
+            </Box>
+
+            <Box>
+              <Etiqueta htmlFor="login-contrasena">Contraseña</Etiqueta>
+              <TextField
+                id="login-contrasena"
+                fullWidth
+                type={verContrasena ? 'text' : 'password'}
+                autoComplete="current-password"
+                autoFocus={Boolean(correo)}
+                value={contrasena}
+                onChange={(e) => setContrasena(e.target.value)}
+                onKeyDown={revisarMayusculas}
+                onKeyUp={revisarMayusculas}
+                onBlur={() => setMayusculas(false)}
+                disabled={cargando}
+                error={Boolean(errores.contrasena)}
+                helperText={errores.contrasena || (mayusculas && 'Bloq Mayús está activado.')}
+                sx={estiloCampo}
                 slotProps={{
                   input: {
-                    sx: {
-                      bgcolor: '#F8FAFC',
-                      borderRadius: 2.5,
-                      fontSize: '0.86rem',
-                      '& fieldset': { borderColor: '#E2E8F0', borderWidth: 1.5 },
-                      '&:hover fieldset': { borderColor: '#CBD5E1' },
-                      '&.Mui-focused fieldset': { borderColor: '#003359' },
-                    },
+                    endAdornment: (
+                      <Button
+                        type="button"
+                        size="small"
+                        onClick={() => setVerContrasena((v) => !v)}
+                        aria-label={verContrasena ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                        sx={{ color: AZUL, fontWeight: 600, fontSize: '0.84rem', textTransform: 'none', flexShrink: 0 }}
+                      >
+                        {verContrasena ? 'Ocultar' : 'Mostrar'}
+                      </Button>
+                    ),
                   },
                 }}
               />
             </Box>
 
-            <Box>
-              <Typography sx={{ fontSize: '0.74rem', fontWeight: 600, color: '#475569', mb: 0.7 }}>
-                Contraseña
-              </Typography>
-              <TextField
-                fullWidth
-                size="small"
-                type="password"
-                placeholder="••••••••"
-                value={contrasena}
-                onChange={(e) => setContrasena(e.target.value)}
-                disabled={cargando}
-                slotProps={{
-                  input: {
-                    sx: {
-                      bgcolor: '#F8FAFC',
-                      borderRadius: 2.5,
-                      fontSize: '0.86rem',
-                      '& fieldset': { borderColor: '#E2E8F0', borderWidth: 1.5 },
-                      '&:hover fieldset': { borderColor: '#CBD5E1' },
-                      '&.Mui-focused fieldset': { borderColor: '#003359' },
-                    },
-                  },
-                }}
-              />
-            </Box>
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size="small"
+                  checked={recordar}
+                  onChange={(e) => setRecordar(e.target.checked)}
+                  sx={{ color: '#5B7482', '&.Mui-checked': { color: AZUL } }}
+                />
+              }
+              label="Recordar mi correo"
+              sx={{ alignSelf: 'flex-start', ml: '-9px !important', '& .MuiFormControlLabel-label': { fontSize: '0.875rem', color: AZUL_OSCURO } }}
+            />
 
             <Button
               type="submit"
@@ -309,26 +248,35 @@ export default function LoginPage() {
               fullWidth
               disableElevation
               disabled={cargando}
+              startIcon={cargando ? <CircularProgress size={18} sx={{ color: VERDE }} /> : null}
               sx={{
-                mt: 1.5,
-                height: 48,
-                borderRadius: 2.5,
-                bgcolor: '#003359',
+                height: 50,
+                borderRadius: '6px',
+                bgcolor: AZUL,
                 color: '#FFFFFF',
                 textTransform: 'none',
-                fontWeight: 700,
-                fontSize: '0.88rem',
-                boxShadow: '0 4px 14px rgba(0, 51, 89, 0.3)',
-                '&:hover': {
-                  bgcolor: '#002642',
-                },
+                fontWeight: 600,
+                fontSize: '0.97rem',
+                '&:hover': { bgcolor: AZUL_OSCURO },
+                '&.Mui-disabled': { bgcolor: AZUL, color: '#FFFFFF' },
+                '&.Mui-focusVisible': { boxShadow: `0 0 0 3px ${VERDE}` },
               }}
             >
-              {cargando ? <CircularProgress size={20} color="inherit" /> : 'Iniciar sesión'}
+              {cargando ? 'Conectando con el servidor' : 'Iniciar sesión'}
             </Button>
           </Stack>
+
+          <Typography role="status" sx={{ mt: 1.25, minHeight: 42, fontSize: '0.875rem', lineHeight: 1.5, color: GRIS }}>
+            {esperaLarga && 'Si lleva un rato sin uso, puede tardar cerca de un minuto. No cierres la página.'}
+          </Typography>
         </Box>
-      </Paper>
+
+        <Typography sx={{ fontSize: '0.875rem', lineHeight: 1.5, color: GRIS }}>
+          ¿Olvidaste tu contraseña? Pide una nueva a tu supervisor.
+        </Typography>
+      </Box>
+
+      <PanelRed />
     </Box>
   );
 }
