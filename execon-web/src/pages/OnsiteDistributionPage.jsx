@@ -50,6 +50,7 @@ import {
   usuarioEsDistribuidor,
 } from '../components/centro/incidentesUtil';
 import { AVATAR_COLORES, C, MONO, cardSx, rotuloSx, minutosTexto } from '../components/centro/tokens';
+import RepartoAutomatico from '../components/centro/RepartoAutomatico';
 import ThTabla from '../components/centro/ThTabla';
 import { Avatar, ChipPrioridad, Etiqueta, Kpi, PestanasDistribuidor, Titulo } from '../components/centro/ui';
 import { usePreferences } from '../context/PreferencesContext';
@@ -629,6 +630,7 @@ export default function OnsiteDistributionPage() {
           <Box sx={{ display: 'flex', borderBottom: `1px solid ${C.border}`, flexShrink: 0 }}>
             <Box component="button" type="button" onClick={() => setVista('curso')} sx={tabSx(vista === 'curso')}>{tx('En curso', 'In progress')}</Box>
             <Box component="button" type="button" onClick={() => setVista('historial')} sx={tabSx(vista === 'historial')}>{tx('Historial', 'History')}</Box>
+            <RepartoAutomatico onMensaje={setMensaje} />
           </Box>
         )}
 

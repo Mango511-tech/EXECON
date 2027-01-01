@@ -19,6 +19,7 @@ const centroRoutes = require('./routes/centro.routes');
 const rotacionRoutes = require('./routes/rotacion.routes');
 const clientesRoutes = require('./routes/clientes.routes');
 const { emitirAlEscribir, flujoEventos } = require('./db/eventos');
+const { iniciarReparto } = require('./db/reparto');
 
 const app = express();
 const port = Number(process.env.PORT) || 3000;
@@ -1069,4 +1070,5 @@ app.use((request, response) => {
 
 app.listen(port, () => {
   console.log(`API EXECON disponible en http://localhost:${port}`);
+  iniciarReparto();
 });

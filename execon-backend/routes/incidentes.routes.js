@@ -6,6 +6,7 @@ const { setEstatusJornada } = require('../db/jornada');
 const { ES_DISTRIBUIDOR, hayColumnaApoyo, sqlApoyo, leerApoyo } = require('../db/apoyo');
 const { ES_MESA, hayColumnaMesa, sqlMesa, leerMesa, guardarMesa } = require('../db/mesa');
 const { listarDisponibilidad, motivoNoAsignable } = require('../db/disponibilidad');
+const { hayReparto, repartoActivo, guardarReparto, estadoReparto, marcarReparto } = require('../db/reparto');
 const { hayColumnasIvanti, SQL_TASK, SQL_CAUSE_CODE, SOLO_DIGITOS } = require('../db/ivanti');
 
 // Número de incidente (folio) y de task de Ivanti: solo dígitos. '' o null en task = sin task.
@@ -90,6 +91,36 @@ router.get('/disponibilidad', permitirRoles('admin', 'supervisor', 'distribuidor
   } catch (error) {
     console.error('Error al consultar disponibilidad:', error);
     return res.status(500).json({ success: false, message: 'No fue posible consultar la disponibilidad.' });
+  }
+});
+
+/* =========================================================
+   GET y PUT /api/incidentes/reparto (reparto automático)
+   Ver db/reparto.js. disponible = false mientras falte la migración 011.
+   ========================================================= */
+router.get('/reparto', permitirRoles('admin', 'supervisor'), async (req, res) => {
+  try {
+    return res.json({ success: true, ...(await estadoReparto()) });
+  } catch (error) {
+    console.error('Error al consultar el reparto automático:', error);
+    return res.status(500).json({ success: false, message: 'No fue posible consultar el reparto automático.' });
+  }
+});
+
+router.put('/reparto', permitirRoles('admin', 'supervisor'), async (req, res) => {
+  const { activo } = req.body || {};
+  if (typeof activo !== 'boolean') {
+    return res.status(400).json({ success: false, message: 'Indica si el reparto automático queda activo.' });
+  }
+  try {
+    if (!(await hayReparto())) {
+      return res.status(409).json({ success: false, message: 'Falta correr la migración 011 (reparto automático) en la base de datos.', sinMigracion: true });
+    }
+    await guardarReparto(activo, req.usuario.id);
+    return res.json({ success: true, ...(await estadoReparto()) });
+  } catch (error) {
+    console.error('Error al guardar el reparto automático:', error);
+    return res.status(500).json({ success: false, message: 'No fue posible guardar el reparto automático.' });
   }
 });
 
@@ -295,6 +326,8 @@ router.post('/', permitirRoles('admin', 'supervisor', 'distribuidor'), async (re
       ]
     );
     await guardarMesa(result.rows[0].id, mesa);
+    // Lo que se dejó sin ICM o sin Mesa lo completa el reparto al terminar esta respuesta
+    if (await repartoActivo()) await marcarReparto(result.rows[0].id, true);
 
     return res.status(201).json({
       success: true,
@@ -396,7 +429,8 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     }
 
     const actual = await pool.query(
-      'SELECT id_ism_asignado, COALESCE(estatus, \'PENDIENTE\') AS estatus FROM public.incidentes WHERE id = $1',
+      `SELECT id_ism_asignado, to_jsonb(i) ->> 'id_mesa_apoyo' AS id_mesa_apoyo, COALESCE(estatus, 'PENDIENTE') AS estatus
+         FROM public.incidentes i WHERE id = $1`,
       [incidenteId],
     );
     if (actual.rowCount === 0) {
@@ -508,6 +542,16 @@ router.put('/:id', permitirRoles('admin', 'supervisor', 'distribuidor', 'ISM/MES
     }
 
     await guardarMesa(incidenteId, mesa);
+
+    if (await hayReparto()) {
+      // Si una persona quita al ICM o a Mesa, el reparto ya no toca este incidente
+      const quitoIcm = clearAssignment && previo.id_ism_asignado;
+      const quitoMesa = mesa.guardar && !mesa.id && previo.id_mesa_apoyo;
+      if (quitoIcm || quitoMesa) await marcarReparto(incidenteId, false);
+      if (parsedIsmId && parsedIsmId !== previo.id_ism_asignado) {
+        await pool.query('UPDATE public.incidentes SET asignado_en = NOW() WHERE id = $1', [incidenteId]);
+      }
+    }
 
     if (ivanti.tocaColumnas) {
       await pool.query(
